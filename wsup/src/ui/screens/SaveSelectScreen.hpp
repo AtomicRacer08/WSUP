@@ -1,17 +1,8 @@
 #pragma once
-#include <string>
 #include <vector>
 #include "../Screen.hpp"
-
-struct SaveSlotInfo {
-    std::string filePath;     // Full path to the save file (e.g., fs:/vol/storage_usb01/usr/save/...)
-    std::string titleId;      // Wii U Title ID folder name (e.g., "101c3400")
-    std::string userId;       // Wii U User folder name (e.g., "80000001")
-    std::string storageLabel; // "NAND" or "USB"
-    std::string gameName;     // Detected by PKSM-Core (e.g., "Pokemon Emerald", "Pokemon SoulSilver")
-    std::string trainerName;  // Detected by PKSM-Core (e.g., "ASH")
-    bool isValid = false;     // True if PKSM-Core parsed it cleanly; false if corrupted/unknown
-};
+#include "../widgets/SaveWidget.hpp"
+#include "../../SaveManager.hpp"
 
 class SaveSelectScreen : public Screen {
 public:
@@ -22,9 +13,17 @@ public:
     void render(SDL_Renderer* renderer, const TextRenderer& text, const AppState& state) override;
 
 private:
-    std::vector<SaveSlotInfo> saves;
-    int selectedIndex = 0;
+    static constexpr int GRID_ROWS = 3;
+    static constexpr int GRID_COLS = 4;
+    static constexpr int ITEMS_PER_PAGE = GRID_ROWS * GRID_COLS; // 12
+
+    std::vector<SaveWidget> widgets;
+    int cursorRow = 0; // 0..2 (wraps vertically)
+    int cursorCol = 0; // Global column across 3x4 pages (page = cursorCol / 4, localCol = cursorCol % 4)
     bool hasScanned = false;
 
     void scanConsoleSaves();
+    int getTotalPages() const;
+    int getSelectedIndex() const;
+    void syncHighlightsAndBounds();
 };

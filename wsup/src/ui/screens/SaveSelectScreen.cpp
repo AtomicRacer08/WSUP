@@ -1,53 +1,57 @@
 #include "SaveSelectScreen.hpp"
-#include "../../SaveManager.hpp"
 #include <dirent.h>
 #include <sys/stat.h>
 
 namespace {
+    constexpr int CARD_W = 240;
+    constexpr int CARD_H = 150;
+    constexpr int GAP_X  = 18;
+    constexpr int GAP_Y  = 18;
+    constexpr int GRID_START_X = 133;
+    constexpr int GRID_START_Y = 122;
+
+    constexpr SDL_Rect LEFT_ARROW_RECT  = { 44, 290, 56, 130 };
+    constexpr SDL_Rect RIGHT_ARROW_RECT = { 1180, 290, 56, 130 };
+
+    bool pointInRect(int x, int y, const SDL_Rect& r) {
+        return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    }
+
     bool tryParseSave(const std::string& path, const std::string& filename, SaveSlotInfo& outSlot) {
         size_t size = 0;
-        if (!SaveManager::isCandidateSave(path, filename, size)) {
-            return false;
-        }
+        if (!SaveManager::isCandidateSave(path, filename, size)) return false;
 
         LoadedSave loaded;
-        if (!SaveManager::loadSave(path, loaded)) {
-            return false;
-        }
+        if (!SaveManager::loadSave(path, loaded)) return false;
 
+        pksm::GameVersion ver = loaded.sav->version();
         outSlot.filePath    = path;
-        outSlot.gameName    = SaveManager::versionToName(loaded.sav->version());
-        outSlot.trainerName = loaded.sav->otName();
-        if (outSlot.trainerName.empty()) {
-            outSlot.trainerName = "Trainer";
-        }
-        outSlot.titleId     = "TID: " + std::to_string(loaded.sav->displayTID()) + " | " + outSlot.titleId;
+        outSlot.gameName    = SaveManager::versionToName(ver);
+        outSlot.folderName  = SaveManager::versionToFolderName(ver);
+        outSlot.trainerName = loaded.sav->otName().empty() ? "Trainer" : loaded.sav->otName();
+        outSlot.tid         = loaded.sav->displayTID();
         outSlot.isValid     = true;
+        outSlot.hasBackup   = SaveManager::hasAnyBackup(outSlot.folderName);
         return true;
     }
 
-    void scanDirRecursive(const std::string& dirPath,
-                          const std::string& storageLabel,
-                          const std::string& titleId,
-                          const std::string& userId,
-                          int depth,
-                          std::vector<SaveSlotInfo>& outSaves) {
+    void scanDirRecursive(const std::string& dirPath, const std::string& storageLabel,
+                          const std::string& titleId, const std::string& userId,
+                          int depth, std::vector<SaveWidget>& outWidgets) {
         if (depth > 5) return;
-
         DIR* dir = opendir(dirPath.c_str());
         if (!dir) return;
 
         struct dirent* ent = nullptr;
         while ((ent = readdir(dir)) != nullptr) {
             if (ent->d_name[0] == '.') continue;
-
             std::string fullPath = dirPath + "/" + ent->d_name;
 
             struct stat st {};
             if (stat(fullPath.c_str(), &st) != 0) continue;
 
             if (S_ISDIR(st.st_mode)) {
-                scanDirRecursive(fullPath, storageLabel, titleId, userId, depth + 1, outSaves);
+                scanDirRecursive(fullPath, storageLabel, titleId, userId, depth + 1, outWidgets);
             } else if (S_ISREG(st.st_mode)) {
                 SaveSlotInfo slot;
                 slot.titleId      = titleId;
@@ -55,7 +59,9 @@ namespace {
                 slot.storageLabel = storageLabel;
 
                 if (tryParseSave(fullPath, ent->d_name, slot)) {
-                    outSaves.push_back(slot);
+                    SaveWidget widget;
+                    widget.setData(slot);
+                    outWidgets.push_back(widget);
                 }
             }
         }
@@ -63,22 +69,56 @@ namespace {
     }
 }
 
-void SaveSelectScreen::update(AppState& state) {
-    Screen::update(state);
-    if (!hasScanned) {
-        scanConsoleSaves();
+int SaveSelectScreen::getTotalPages() const {
+    int total = static_cast<int>(widgets.size());
+    return (total <= 0) ? 1 : (total + ITEMS_PER_PAGE - 1) / ITEMS_PER_PAGE;
+}
+
+int SaveSelectScreen::getSelectedIndex() const {
+    int total = static_cast<int>(widgets.size());
+    if (total <= 0) return -1;
+
+    int page     = cursorCol / GRID_COLS;
+    int localCol = cursorCol % GRID_COLS;
+    int idx      = (page * ITEMS_PER_PAGE) + (cursorRow * GRID_COLS) + localCol;
+    return (idx >= total) ? (total - 1) : idx;
+}
+
+void SaveSelectScreen::syncHighlightsAndBounds() {
+    int total = static_cast<int>(widgets.size());
+    if (total <= 0) return;
+
+    int selectedIdx = getSelectedIndex();
+    int currentPage = cursorCol / GRID_COLS;
+    int pageStart   = currentPage * ITEMS_PER_PAGE;
+
+    for (int i = 0; i < total; ++i) {
+        widgets[i].isHighlighted = (i == selectedIdx);
+
+        if (i >= pageStart && i < pageStart + ITEMS_PER_PAGE) {
+            int localIdx = i - pageStart;
+            int row = localIdx / GRID_COLS;
+            int col = localIdx % GRID_COLS;
+            widgets[i].setBounds({
+                GRID_START_X + col * (CARD_W + GAP_X),
+                GRID_START_Y + row * (CARD_H + GAP_Y),
+                CARD_W, CARD_H
+            });
+        }
     }
 }
 
+void SaveSelectScreen::update(AppState& state) {
+    Screen::update(state);
+    if (!hasScanned) scanConsoleSaves();
+}
+
 void SaveSelectScreen::scanConsoleSaves() {
-    saves.clear();
-    selectedIndex = 0;
+    widgets.clear();
+    cursorRow = 0;
+    cursorCol = 0;
 
-    struct RootPool {
-        const char* basePath;
-        const char* label;
-    };
-
+    struct RootPool { const char* basePath; const char* label; };
     const RootPool pools[] = {
         { "fs:/vol/storage_mlc01/usr/save/00050000", "NAND" },
         { "fs:/vol/storage_usb01/usr/save/00050000", "USB"  }
@@ -94,7 +134,6 @@ void SaveSelectScreen::scanConsoleSaves() {
         struct dirent* titleEnt = nullptr;
         while ((titleEnt = readdir(titleDir)) != nullptr) {
             if (titleEnt->d_name[0] == '.') continue;
-
             std::string userRoot = std::string(pool.basePath) + "/" + titleEnt->d_name + "/user";
             DIR* userDir = opendir(userRoot.c_str());
             if (!userDir) continue;
@@ -102,34 +141,35 @@ void SaveSelectScreen::scanConsoleSaves() {
             struct dirent* userEnt = nullptr;
             while ((userEnt = readdir(userDir)) != nullptr) {
                 if (userEnt->d_name[0] == '.') continue;
-
-                std::string userFolder = userRoot + "/" + userEnt->d_name;
-                scanDirRecursive(userFolder, pool.label, titleEnt->d_name, userEnt->d_name, 0, saves);
+                scanDirRecursive(userRoot + "/" + userEnt->d_name, pool.label, titleEnt->d_name, userEnt->d_name, 0, widgets);
             }
             closedir(userDir);
         }
         closedir(titleDir);
     }
 
+    syncHighlightsAndBounds();
     hasScanned = true;
 }
 
 void SaveSelectScreen::handleEvent(const SDL_Event& event, AppState& state) {
-    int total = static_cast<int>(saves.size());
+    int total = static_cast<int>(widgets.size());
+    int totalPages = getTotalPages();
+    int maxGlobalCol = totalPages * GRID_COLS;
 
     if (event.type == SDL_CONTROLLERBUTTONDOWN) {
         switch (event.cbutton.button) {
-            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
-                if (total > 0 && selectedIndex > 0) selectedIndex--;
-                break;
-            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
-                if (total > 0 && selectedIndex + 1 < total) selectedIndex++;
-                break;
             case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                if (total > 0 && selectedIndex - 2 >= 0) selectedIndex -= 2;
+                if (total > 0) { cursorRow = (cursorRow - 1 + GRID_ROWS) % GRID_ROWS; syncHighlightsAndBounds(); }
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                if (total > 0 && selectedIndex + 2 < total) selectedIndex += 2;
+                if (total > 0) { cursorRow = (cursorRow + 1) % GRID_ROWS; syncHighlightsAndBounds(); }
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+                if (total > 0) { cursorCol = (cursorCol - 1 + maxGlobalCol) % maxGlobalCol; syncHighlightsAndBounds(); }
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+                if (total > 0) { cursorCol = (cursorCol + 1) % maxGlobalCol; syncHighlightsAndBounds(); }
                 break;
             case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
                 if (state.safetyMode == SafetyMode::Force) state.safetyMode = SafetyMode::Expert;
@@ -139,31 +179,65 @@ void SaveSelectScreen::handleEvent(const SDL_Event& event, AppState& state) {
                 if (state.safetyMode == SafetyMode::Normal) state.safetyMode = SafetyMode::Expert;
                 else if (state.safetyMode == SafetyMode::Expert) state.safetyMode = SafetyMode::Force;
                 break;
-            case SDL_CONTROLLER_BUTTON_X:
+            case SDL_CONTROLLER_BUTTON_BACK:
                 scanConsoleSaves();
                 state.toastMessage = "Rescanned NAND & USB saves!";
                 state.toastFrames = 90;
                 break;
-            case SDL_CONTROLLER_BUTTON_A:
-                if (total > 0 && selectedIndex < total && saves[selectedIndex].isValid) {
-                    state.selectedSavePath = saves[selectedIndex].filePath;
+            case SDL_CONTROLLER_BUTTON_Y: {
+                int idx = getSelectedIndex();
+                if (idx >= 0 && idx < total) {
+                    SaveSlotInfo& slot = widgets[idx].getInfoMutable();
+                    std::string backupFile;
+                    if (SaveManager::createBackup(slot, backupFile)) {
+                        slot.hasBackup = true;
+                        state.toastMessage = "Backup saved: " + slot.folderName + "/" + backupFile;
+                    } else {
+                        state.toastMessage = "Backup failed! Check SD card.";
+                    }
+                    state.toastFrames = 150;
+                }
+                break;
+            }
+            case SDL_CONTROLLER_BUTTON_A: {
+                int idx = getSelectedIndex();
+                if (idx >= 0 && idx < total && widgets[idx].getInfo().isValid) {
+                    state.selectedSavePath = widgets[idx].getInfo().filePath;
                     state.nextScreen = ScreenId::Storage;
                 }
                 break;
-            default:
-                break;
+            }
+            default: break;
         }
     }
     else if (event.type == SDL_FINGERDOWN && total > 0) {
         int tx = static_cast<int>(event.tfinger.x * 1280.0f);
         int ty = static_cast<int>(event.tfinger.y * 720.0f);
+        int currentPage = cursorCol / GRID_COLS;
 
-        for (int i = 0; i < total && i < 6; ++i) {
-            int col = i % 2;
-            int row = i / 2;
-            SDL_Rect card = { 120 + col * 530, 150 + row * 155, 510, 135 };
-            if (tx >= card.x && tx <= card.x + card.w && ty >= card.y && ty <= card.y + card.h) {
-                selectedIndex = i;
+        if (currentPage > 0 && pointInRect(tx, ty, LEFT_ARROW_RECT)) {
+            cursorCol = (currentPage - 1) * GRID_COLS;
+            syncHighlightsAndBounds();
+            return;
+        }
+        if (currentPage < totalPages - 1 && pointInRect(tx, ty, RIGHT_ARROW_RECT)) {
+            cursorCol = (currentPage + 1) * GRID_COLS;
+            syncHighlightsAndBounds();
+            return;
+        }
+
+        int pageStart = currentPage * ITEMS_PER_PAGE;
+        for (int i = pageStart; i < total && i < pageStart + ITEMS_PER_PAGE; ++i) {
+            CardAction action = widgets[i].handleEvent(event);
+            if (action == CardAction::Select) {
+                int localIdx = i - pageStart;
+                cursorRow = localIdx / GRID_COLS;
+                cursorCol = (currentPage * GRID_COLS) + (localIdx % GRID_COLS);
+                syncHighlightsAndBounds();
+                break;
+            } else if (action == CardAction::Open && widgets[i].getInfo().isValid) {
+                state.selectedSavePath = widgets[i].getInfo().filePath;
+                state.nextScreen = ScreenId::Storage;
                 break;
             }
         }
@@ -179,7 +253,7 @@ void SaveSelectScreen::render(SDL_Renderer* renderer, const TextRenderer& text, 
     SDL_SetRenderDrawColor(renderer, 18, 24, 38, 255);
     SDL_RenderClear(renderer);
 
-    text.drawText(renderer, "SELECT A POKEMON SAVE", 120, 45, cyan, 48);
+    text.drawText(renderer, "SELECT A POKEMON SAVE", 133, 42, cyan, 42);
 
     std::string modeLabel = "MODE: NORMAL";
     SDL_Color modeColor = { 60, 220, 120, 255 };
@@ -190,48 +264,47 @@ void SaveSelectScreen::render(SDL_Renderer* renderer, const TextRenderer& text, 
         modeLabel = "MODE: FORCE";
         modeColor = { 255, 85, 85, 255 };
     }
-    text.drawText(renderer, modeLabel, 910, 52, modeColor, 32);
+    text.drawText(renderer, modeLabel, 925, 50, modeColor, 28);
 
-    if (saves.empty()) {
+    if (widgets.empty()) {
         SDL_Rect emptyBox = { 240, 230, 800, 220 };
         SDL_SetRenderDrawColor(renderer, 28, 36, 56, 255);
         SDL_RenderFillRect(renderer, &emptyBox);
         SDL_SetRenderDrawColor(renderer, 0, 195, 255, 255);
         SDL_RenderDrawRect(renderer, &emptyBox);
 
-        text.drawCentered(renderer, "NO POKEMON SAVES FOUND ON NAND OR USB", 640, 285, gold, 32);
-        text.drawCentered(renderer, "Launch a Pokemon VC game once or press [X] to rescan.", 640, 345, silver, 32);
+        text.drawCentered(renderer, "NO POKEMON SAVES FOUND ON NAND OR USB", 640, 285, gold, 30);
+        text.drawCentered(renderer, "Launch a Pokemon game once or press [-] to rescan.", 640, 345, silver, 26);
     } else {
-        for (int i = 0; i < static_cast<int>(saves.size()) && i < 6; ++i) {
-            int col = i % 2;
-            int row = i / 2;
-            SDL_Rect card = { 120 + col * 530, 150 + row * 155, 510, 135 };
+        int total       = static_cast<int>(widgets.size());
+        int totalPages  = getTotalPages();
+        int currentPage = cursorCol / GRID_COLS;
+        int pageStart   = currentPage * ITEMS_PER_PAGE;
 
-            bool isSelected = (i == selectedIndex);
-            SDL_SetRenderDrawColor(renderer, isSelected ? 36 : 26, isSelected ? 52 : 34, isSelected ? 82 : 52, 255);
-            SDL_RenderFillRect(renderer, &card);
+        for (int i = pageStart; i < total && i < pageStart + ITEMS_PER_PAGE; ++i) {
+            widgets[i].render(renderer, text);
+        }
 
-            if (isSelected) {
-                SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 70, 90, 125, 255);
-            }
-            SDL_RenderDrawRect(renderer, &card);
+        if (currentPage > 0) {
+            SDL_SetRenderDrawColor(renderer, 30, 42, 66, 255);
+            SDL_RenderFillRect(renderer, &LEFT_ARROW_RECT);
+            SDL_SetRenderDrawColor(renderer, 0, 154, 199, 255);
+            SDL_RenderDrawRect(renderer, &LEFT_ARROW_RECT);
+            text.drawCentered(renderer, "<", LEFT_ARROW_RECT.x + LEFT_ARROW_RECT.w / 2, LEFT_ARROW_RECT.y + 44, white, 36);
+        }
+        if (currentPage < totalPages - 1) {
+            SDL_SetRenderDrawColor(renderer, 30, 42, 66, 255);
+            SDL_RenderFillRect(renderer, &RIGHT_ARROW_RECT);
+            SDL_SetRenderDrawColor(renderer, 0, 154, 199, 255);
+            SDL_RenderDrawRect(renderer, &RIGHT_ARROW_RECT);
+            text.drawCentered(renderer, ">", RIGHT_ARROW_RECT.x + RIGHT_ARROW_RECT.w / 2, RIGHT_ARROW_RECT.y + 44, white, 36);
+        }
 
-            SDL_Rect badge = { card.x + 20, card.y + 18, 95, 32 };
-            SDL_SetRenderDrawColor(renderer, saves[i].storageLabel == "USB" ? 36 : 120, 110, 185, 255);
-            SDL_RenderFillRect(renderer, &badge);
-            text.drawCentered(renderer, saves[i].storageLabel, badge.x + 47, badge.y + 2, white, 32);
-
-            text.drawText(renderer, saves[i].gameName, card.x + 130, card.y + 18, gold, 32);
-            text.drawText(renderer, "Trainer: " + saves[i].trainerName, card.x + 20, card.y + 66, white, 32);
-            text.drawText(renderer, saves[i].titleId, card.x + 20, card.y + 102, silver, 16);
+        if (totalPages > 1) {
+            std::string pageText = "PAGE " + std::to_string(currentPage + 1) + " / " + std::to_string(totalPages);
+            text.drawCentered(renderer, pageText, 640, 622, silver, 20);
         }
     }
 
-    text.drawCentered(renderer, "[A] Open Save   [X] Rescan   [L/R] Safety Mode   [+] Exit", 640, 650, silver, 32);
-
-    if (state.toastFrames > 0 && !state.toastMessage.empty()) {
-        text.drawCentered(renderer, state.toastMessage, 640, 608, cyan, 32);
-    }
+    text.drawCentered(renderer, "[A] Open   [Y] Backup   [X] Import/Restore   [-] Rescan   [L/R] Mode", 640, 665, silver, 22);
 }
