@@ -1,0 +1,3 @@
+[submodule "refs/PKSM"]
+	path = refs/PKSM
+	url = https://github.com/FlagBrew/PKSM.git
