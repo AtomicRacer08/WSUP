@@ -1,0 +1,12 @@
+build/
+wsup/build/
+Apps/
+*.elf
+*.rpx
+*.wuhb
+*.o
+*.d
+*.bak
+*.tmp
+wsup.log
+.vscode/

@@ -1,0 +1,18 @@
+# WSUP Dev Handoff Notes
+
+## Architecture & Working Pipeline
+- **Build System**: CMake (`wut` + `SDL2` + `SDL2_image` + `SDL2_ttf`), compiling `PKSM-Core` sources directly into `wsup` (`-mcpu=750 -meabi -mhard-float -fno-threadsafe-statics -fno-rtti`).
+- **PKSM-Core Config (`wsup/include/PKSMCORE_CONFIG.h`)**:
+  - `_PKSMCORE_DISABLE_THREAD_SAFETY` enabled in `CMakeLists.txt`.
+  - `_PKSMCORE_LANG_FOLDER` -> `"fs:/vol/external01/wiiu/apps/wsup/pksm/i18n/"`
+  - `_PKSMCORE_PERSONAL_FOLDER` -> `"fs:/vol/external01/wiiu/apps/wsup/pksm/personal/"`
+- **PowerPC / Wii U Save Loading (`src/core/SaveManager.hpp` & `.cpp`)**:
+  - Files are read in 16 KB chunks into `std::vector<uint8_t> buffer`.
+  - **CRITICAL RULE**: Always pass a non-owning aliasing `std::shared_ptr<uint8_t[]>(std::shared_ptr<void>{}, buffer.data())` to `pksm::Sav::getSave(...)` and keep `buffer` alive alongside `sav`. Never allocate `std::shared_ptr<u8[]>` with `new u8[]` or `make_shared`, as `libstdc++` atomic refcounting triggers a PowerPC `lwarx`/`stwcx.`/`tweq` CPU trap on Wii U / Cemu.
+- **Current Screen State**:
+  - `SaveSelectScreen` scans NAND (`fs:/vol/storage_mlc01/usr/save/00050000`) and USB (`fs:/vol/storage_usb01/usr/save/00050000`), displays Game Name, Trainer Name, and TID, and transitions to `ScreenId::Storage` with `state.selectedSavePath` on `[A]`.
+
+## Next Milestones
+1. Add `SaveManager::writeSaveWithBackup(LoadedSave&)` (call `sav->finishEditing()`, back up original save to `fs:/vol/external01/wiiu/apps/wsup/backups/`, write `buffer` in 16 KB chunks).
+2. Test Gen 1 Virtual Console save detection in `SaveSelectScreen`.
+3. Build `StorageScreen` (Box grid + Party view + cursor movement + cloning/moving Pokémon).
