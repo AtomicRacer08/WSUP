@@ -56,8 +56,10 @@ pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2 SDL2_image SDL2_ttf)
 
 target_link_libraries(wsup PRIVATE
     PkgConfig::SDL2
+    mocha
     wut
 )
+
 target_compile_options(wsup PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(wsup PRIVATE -Wl,--gc-sections)
 
@@ -65,7 +67,7 @@ wut_create_rpx(wsup)
 wut_create_wuhb(wsup
     NAME "WSUP"
     SHORTNAME "WSUP"
-    AUTHOR "Custom"
+    AUTHOR "AtomicRacer08"
     ROMFS "${CMAKE_CURRENT_SOURCE_DIR}/romfs"
 )
 

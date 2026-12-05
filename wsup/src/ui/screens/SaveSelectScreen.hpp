@@ -3,6 +3,7 @@
 #include "../Screen.hpp"
 #include "../widgets/SaveWidget.hpp"
 #include "../../SaveManager.hpp"
+#include "../widgets/PillButton.hpp"
 
 class SaveSelectScreen : public Screen {
 public:
@@ -26,4 +27,29 @@ private:
     int getTotalPages() const;
     int getSelectedIndex() const;
     void syncHighlightsAndBounds();
+
+    PillButton pillOpen   { "A",  "OPEN",    { 36, 165, 105, 255 } };
+    PillButton pillBackup { "Y",  "BACKUP",  { 0, 165, 225, 255 } };
+    PillButton pillRestore{ "X",  "RESTORE", { 195, 130, 42, 255 } };
+    PillButton pillRescan { "-",  "RESCAN",  { 115, 128, 155, 255 } };
+    PillButton pillMode   { "LR", "MODE",    { 130, 95, 210, 255 } };
+
+    bool isRestoreModalOpen = false;
+    std::vector<BackupEntry> restoreEntries;
+    int restoreSelectedIdx = 0;
+    int restoreScrollOffset = 0;
+    bool isDraggingRestoreList = false;
+    bool restoreTouchMoved = false;
+    float restoreDragStartY = 0.0f;
+    int restoreDragStartOffset = 0;
+    PillButton modalConfirmBtn{ "A", "RESTORE", { 36, 165, 105, 255 } };
+    PillButton modalCancelBtn { "B", "CANCEL",  { 215, 65, 75, 255 } };
+
+    void openRestoreModal();
+    void closeRestoreModal();
+    void executeRestoreSelection(AppState& state);
+    void handleRestoreModalEvent(const SDL_Event& event, AppState& state);
+    void renderRestoreModal(SDL_Renderer* renderer, const TextRenderer& text);
+
+
 };

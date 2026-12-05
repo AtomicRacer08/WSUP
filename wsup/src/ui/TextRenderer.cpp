@@ -14,9 +14,14 @@ bool TextRenderer::init(const std::string& fontPath) {
     return fontSmall != nullptr && fontMedium != nullptr && fontLarge != nullptr;
 }
 
-
-
 void TextRenderer::destroy() {
+    for (auto& kv : cache) {
+        if (kv.second.texture) {
+            SDL_DestroyTexture(kv.second.texture);
+        }
+    }
+    cache.clear();
+
     if (fontSmall)  { TTF_CloseFont(fontSmall);  fontSmall = nullptr; }
     if (fontMedium) { TTF_CloseFont(fontMedium); fontMedium = nullptr; }
     if (fontLarge)  { TTF_CloseFont(fontLarge);  fontLarge = nullptr; }
@@ -34,16 +39,25 @@ void TextRenderer::drawText(SDL_Renderer* renderer, const std::string& text, int
     TTF_Font* font = pickFont(size);
     if (!font) return;
 
-    SDL_Surface* surface = TTF_RenderText_Solid(font, text.c_str(), color);
-    if (!surface) return;
+    std::string key = std::to_string(size) + "_" +
+                      std::to_string(color.r) + "_" +
+                      std::to_string(color.g) + "_" +
+                      std::to_string(color.b) + "_" +
+                      std::to_string(color.a) + "_" + text;
 
-    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
-    if (texture) {
-        SDL_Rect dst = { x, y, surface->w, surface->h };
-        SDL_RenderCopy(renderer, texture, nullptr, &dst);
-        SDL_DestroyTexture(texture);
+    auto it = cache.find(key);
+    if (it == cache.end()) {
+        SDL_Surface* surface = TTF_RenderText_Solid(font, text.c_str(), color);
+        if (!surface) return;
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surface);
+        CachedText entry{ tex, surface->w, surface->h };
+        SDL_FreeSurface(surface);
+        if (!tex) return;
+        it = cache.emplace(std::move(key), entry).first;
     }
-    SDL_FreeSurface(surface);
+
+    SDL_Rect dst = { x, y, it->second.w, it->second.h };
+    SDL_RenderCopy(renderer, it->second.texture, nullptr, &dst);
 }
 
 void TextRenderer::drawCentered(SDL_Renderer* renderer, const std::string& text, int centerX, int y, SDL_Color color, int size) const {

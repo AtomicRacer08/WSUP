@@ -19,10 +19,18 @@ struct SaveSlotInfo {
     bool hasBackup = false;   // True if at least one .bak exists in backups/<folderName>/
 };
 
+struct BackupEntry {
+    std::string filename;
+    std::string fullPath;
+    size_t fileSize = 0;
+};
+
 struct LoadedSave {
     std::string filePath;
     std::vector<uint8_t> buffer;
     std::unique_ptr<pksm::Sav> sav;
+    bool isM2Engage = false;
+    bool isJagoomba = false;
 };
 
 class SaveManager {
@@ -34,4 +42,13 @@ public:
 
     static bool hasAnyBackup(const std::string& folderName);
     static bool createBackup(const SaveSlotInfo& slot, std::string& outBackupFilename);
+    // Writes a clean raw save buffer (32 KB, 128 KB, 512 KB, 3DS, etc.) to targetPath,
+    // automatically re-wrapping into m2engage / Jagoomba containers if targetPath uses one.
+    static bool writeSaveBuffer(const std::string& targetPath, const std::vector<uint8_t>& cleanBuffer);
+    // Validates backupFilePath, creates a safety pre_restore snapshot of targetSlot,
+    // and writes the validated save buffer into targetSlot.filePath (re-wrapping if needed).
+    static bool restoreBackup(const SaveSlotInfo& targetSlot, const std::string& backupFilePath);
+
+    static std::vector<BackupEntry> listBackupsForGame(const std::string& folderName);
+
 };

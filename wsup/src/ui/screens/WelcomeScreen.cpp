@@ -86,19 +86,14 @@ void WelcomeScreen::render(SDL_Renderer* renderer, const TextRenderer& text, con
         text.drawCentered(renderer, "Built with devkitPro, wut & SDL2 for Wii U", 640, 345, silver, 32);
     }
 
-    SDL_Rect btnContinue = { 180, 540, 300, 64 };
-    SDL_Rect btnSkip     = { 490, 540, 300, 64 };
-    SDL_Rect btnCredits  = { 800, 540, 300, 64 };
+    btnContinue.setBounds({ 210, 548, 240, 56 });
+    btnSkip.setBounds    ({ 475, 548, 345, 56 });
+    btnCredits.setBounds ({ 845, 548, 225, 56 });
 
-    SDL_SetRenderDrawColor(renderer, 36, 140, 88, 255);
-    SDL_RenderFillRect(renderer, &btnContinue);
-    text.drawCentered(renderer, "[A] CONTINUE", 330, 556, white, 32);
+    btnCredits.setContent("Y", showCredits ? "DISCLAIMER" : "CREDITS", { 0, 165, 225, 255 });
 
-    SDL_SetRenderDrawColor(renderer, 175, 115, 36, 255);
-    SDL_RenderFillRect(renderer, &btnSkip);
-    text.drawCentered(renderer, "[X] DON'T SHOW AGAIN", 640, 556, white, 32);
+    btnContinue.render(renderer, text);
+    btnSkip.render(renderer, text);
+    btnCredits.render(renderer, text);
 
-    SDL_SetRenderDrawColor(renderer, 36, 120, 185, 255);
-    SDL_RenderFillRect(renderer, &btnCredits);
-    text.drawCentered(renderer, showCredits ? "[Y] DISCLAIMER" : "[Y] CREDITS", 950, 556, white, 32);
 }
