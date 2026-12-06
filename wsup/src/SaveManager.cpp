@@ -3,6 +3,8 @@
 #include <ctime>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <cctype>
+
 
 namespace
 {
@@ -205,7 +207,7 @@ namespace
         return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
     }
 
-        bool extractJagoombaSram(const std::vector<uint8_t> &sram128k, std::vector<uint8_t> &outSram32k)
+    bool extractJagoombaSram(const std::vector<uint8_t> &sram128k, std::vector<uint8_t> &outSram32k)
     {
         if (sram128k.size() < 4 + 0x30)
             return false;
@@ -215,10 +217,10 @@ namespace
 
         // 4-byte STATEID magic followed by 48-byte (0x30) stateheader
         const size_t hdrOffset = 4;
-        const size_t hdrSize   = 0x30;
+        const size_t hdrSize = 0x30;
 
-        uint16_t totalChunkSize   = readLE16(sram128k.data() + hdrOffset + 0x00); // 0x0248
-        uint16_t chunkType        = readLE16(sram128k.data() + hdrOffset + 0x02); // 1 = SRAMSAVE
+        uint16_t totalChunkSize = readLE16(sram128k.data() + hdrOffset + 0x00);   // 0x0248
+        uint16_t chunkType = readLE16(sram128k.data() + hdrOffset + 0x02);        // 1 = SRAMSAVE
         uint32_t uncompressedSize = readLE32(sram128k.data() + hdrOffset + 0x04); // 0x8000 (32768)
 
         if (chunkType != 1 || totalChunkSize <= hdrSize || hdrOffset + totalChunkSize > sram128k.size())
@@ -227,7 +229,7 @@ namespace
         }
 
         const uint8_t *payload = sram128k.data() + hdrOffset + hdrSize; // offset 0x34 (0x40B4 in file)
-        size_t payloadLen      = totalChunkSize - hdrSize;
+        size_t payloadLen = totalChunkSize - hdrSize;
 
         if (uncompressedSize == 0)
         {
@@ -282,7 +284,7 @@ namespace
         }
 
         const size_t hdrOffset = 4;
-        const size_t hdrSize   = 0x30;
+        const size_t hdrSize = 0x30;
         if (hdrOffset + hdrSize + lzo.size() > sram128k.size() - 256)
             return false;
 
@@ -295,7 +297,6 @@ namespace
         std::copy(lzo.begin(), lzo.end(), sram128k.begin() + hdrOffset + hdrSize);
         return true;
     }
-
 
     bool ensureDirectoryExists(const std::string &dirPath)
     {
@@ -424,8 +425,9 @@ bool SaveManager::isCandidateSave(const std::string &path, const std::string &fi
     }
 
     off_t s = st.st_size;
+    bool isM2Size = (s >= static_cast<off_t>(M2ENGAGE_FILE_SIZE) && s <= 151552);
     bool knownSize = (s == 32768 || s == 32816 || s == 65536 || s == 131072 ||
-                      s == M2ENGAGE_FILE_SIZE || s == 524288 || s == 415232 ||
+                      isM2Size || s == 524288 || s == 415232 ||
                       s == 483328 || s == 441856 || s == 445440);
 
     if (!knownSize)
@@ -482,7 +484,7 @@ bool SaveManager::loadSave(const std::string &path, LoadedSave &outLoaded)
     outLoaded.isM2Engage = false;
     outLoaded.isJagoomba = false;
 
-    if (rawBuf.size() == M2ENGAGE_FILE_SIZE)
+    if (rawBuf.size() >= M2ENGAGE_FILE_SIZE && rawBuf.size() <= 151552)
     {
         outLoaded.isM2Engage = true;
         rawBuf.assign(rawBuf.begin() + M2ENGAGE_SRAM_OFFSET,
@@ -505,6 +507,13 @@ bool SaveManager::loadSave(const std::string &path, LoadedSave &outLoaded)
         std::fprintf(dbg, "  -> isM2=%d isJag=%d bufSize=%zu sav=%p\n",
                      outLoaded.isM2Engage, outLoaded.isJagoomba,
                      outLoaded.buffer.size(), (void *)outLoaded.sav.get());
+        if (!outLoaded.sav && outLoaded.buffer.size() >= 0x2E00)
+        {
+            const uint8_t *b = outLoaded.buffer.data();
+            std::fprintf(dbg, "  -> [0x288A]=%02X %02X %02X  [0x2D6C]=%02X %02X %02X\n",
+                         b[0x288A], b[0x288B], b[0x288C], b[0x2D6C], b[0x2D6D], b[0x2D6E]);
+        }
+
         std::fclose(dbg);
     }
 
@@ -595,6 +604,101 @@ std::string SaveManager::versionToFolderName(pksm::GameVersion v)
     return name;
 }
 
+std::string SaveManager::refineGameName(const std::string &savePath, pksm::GameVersion v)
+{
+    std::string baseName = versionToName(v);
+    if (v != pksm::GameVersion::GD && v != pksm::GameVersion::RD)
+    {
+        return baseName;
+    }
+
+    size_t savePos = savePath.find("/usr/save/");
+    if (savePos == std::string::npos)
+    {
+        return baseName;
+    }
+
+    std::string rootPrefix = savePath.substr(0, savePos);
+    std::string rest = savePath.substr(savePos + 10);
+    size_t slash1 = rest.find('/');
+    if (slash1 == std::string::npos) return baseName;
+    size_t slash2 = rest.find('/', slash1 + 1);
+    if (slash2 == std::string::npos) return baseName;
+
+    std::string titleDir = rootPrefix + "/usr/title/" + rest.substr(0, slash2);
+
+    auto containsInsensitive = [](const std::string &haystack, const std::string &needle) -> bool {
+        if (needle.empty() || haystack.size() < needle.size()) return false;
+        for (size_t i = 0; i <= haystack.size() - needle.size(); ++i)
+        {
+            bool match = true;
+            for (size_t j = 0; j < needle.size(); ++j)
+            {
+                if (std::tolower(static_cast<unsigned char>(haystack[i + j])) !=
+                    std::tolower(static_cast<unsigned char>(needle[j])))
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+        return false;
+    };
+
+    // Tier 1: Check meta/meta.xml (English "Silver"/"Blue" and German "Silber"/"Blau")
+    std::string metaPath = titleDir + "/meta/meta.xml";
+    FILE *mf = std::fopen(metaPath.c_str(), "rb");
+    if (mf)
+    {
+        std::string xml(8192, '\0');
+        size_t n = std::fread(&xml[0], 1, xml.size(), mf);
+        std::fclose(mf);
+        xml.resize(n);
+
+        if (v == pksm::GameVersion::GD &&
+            (containsInsensitive(xml, "silver") || containsInsensitive(xml, "silber")))
+        {
+            return "Pokemon Silver";
+        }
+        if (v == pksm::GameVersion::RD &&
+            (containsInsensitive(xml, "blue") || containsInsensitive(xml, "blau")))
+        {
+            return "Pokemon Blue";
+        }
+    }
+
+    // Tier 2: Scan content/rom.bin or content/alldata.bin header for internal GBC/GB ROM code
+    const char *romCandidates[2] = { "/content/rom.bin", "/content/alldata.bin" };
+    for (const char *rel : romCandidates)
+    {
+        std::string romPath = titleDir + rel;
+        FILE *rf = std::fopen(romPath.c_str(), "rb");
+        if (!rf) continue;
+
+        std::string hdr(131072, '\0');
+        size_t n = std::fread(&hdr[0], 1, hdr.size(), rf);
+        std::fclose(rf);
+        hdr.resize(n);
+
+        if (v == pksm::GameVersion::GD &&
+            (hdr.find("POKEMON_SLV") != std::string::npos ||
+             hdr.find("AAUD") != std::string::npos ||
+             hdr.find("AAUE") != std::string::npos))
+        {
+            return "Pokemon Silver";
+        }
+        if (v == pksm::GameVersion::RD &&
+            (hdr.find("POKEMON BLUE") != std::string::npos ||
+             hdr.find("POKEMON BLAU") != std::string::npos))
+        {
+            return "Pokemon Blue";
+        }
+    }
+
+    return baseName;
+}
+
 bool SaveManager::hasAnyBackup(const std::string &folderName)
 {
     if (folderName.empty())
@@ -675,7 +779,7 @@ bool SaveManager::createBackup(const SaveSlotInfo &slot, std::string &outBackupF
     return rename(tmpPath.c_str(), dstPath.c_str()) == 0;
 }
 
-bool SaveManager::writeSaveBuffer(const std::string& targetPath, const std::vector<uint8_t>& cleanBuffer)
+bool SaveManager::writeSaveBuffer(const std::string &targetPath, const std::vector<uint8_t> &cleanBuffer)
 {
     if (targetPath.empty() || cleanBuffer.empty())
     {
@@ -687,7 +791,7 @@ bool SaveManager::writeSaveBuffer(const std::string& targetPath, const std::vect
     if (stat(targetPath.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0)
     {
         size_t sz = static_cast<size_t>(st.st_size);
-        FILE* rf = std::fopen(targetPath.c_str(), "rb");
+        FILE *rf = std::fopen(targetPath.c_str(), "rb");
         if (rf)
         {
             existing.resize(sz);
@@ -695,8 +799,9 @@ bool SaveManager::writeSaveBuffer(const std::string& targetPath, const std::vect
             while (totalRead < sz)
             {
                 size_t toRead = (sz - totalRead > 16384) ? 16384 : (sz - totalRead);
-                size_t chunk  = std::fread(existing.data() + totalRead, 1, toRead, rf);
-                if (chunk == 0) break;
+                size_t chunk = std::fread(existing.data() + totalRead, 1, toRead, rf);
+                if (chunk == 0)
+                    break;
                 totalRead += chunk;
             }
             std::fclose(rf);
@@ -708,12 +813,11 @@ bool SaveManager::writeSaveBuffer(const std::string& targetPath, const std::vect
     }
 
     std::vector<uint8_t> finalBytes = cleanBuffer;
-    if (existing.size() == M2ENGAGE_FILE_SIZE)
+    if (existing.size() >= M2ENGAGE_FILE_SIZE && existing.size() <= 151552)
     {
         std::vector<uint8_t> sram128k(
             existing.begin() + M2ENGAGE_SRAM_OFFSET,
-            existing.begin() + M2ENGAGE_SRAM_OFFSET + GBA_SRAM_SIZE
-        );
+            existing.begin() + M2ENGAGE_SRAM_OFFSET + GBA_SRAM_SIZE);
 
         if (cleanBuffer.size() == GBA_SRAM_SIZE)
         {
@@ -737,7 +841,7 @@ bool SaveManager::writeSaveBuffer(const std::string& targetPath, const std::vect
     }
 
     std::string tmpPath = targetPath + ".tmp";
-    FILE* wf = std::fopen(tmpPath.c_str(), "wb");
+    FILE *wf = std::fopen(tmpPath.c_str(), "wb");
     if (!wf)
     {
         return false;
@@ -775,10 +879,9 @@ bool SaveManager::writeSaveBuffer(const std::string& targetPath, const std::vect
     }
 
     return true;
-
 }
 
-bool SaveManager::restoreBackup(const SaveSlotInfo& targetSlot, const std::string& backupFilePath)
+bool SaveManager::restoreBackup(const SaveSlotInfo &targetSlot, const std::string &backupFilePath)
 {
     if (!targetSlot.isValid || targetSlot.filePath.empty() || backupFilePath.empty())
     {
@@ -791,7 +894,7 @@ bool SaveManager::restoreBackup(const SaveSlotInfo& targetSlot, const std::strin
         return false;
     }
 
-    LoadedSave Current; 
+    LoadedSave Current;
     if (!SaveManager::loadSave(targetSlot.filePath, Current))
     {
         return false;
@@ -811,7 +914,7 @@ bool SaveManager::restoreBackup(const SaveSlotInfo& targetSlot, const std::strin
     return SaveManager::writeSaveBuffer(targetSlot.filePath, Incoming.buffer);
 }
 
-std::vector<BackupEntry> SaveManager::listBackupsForGame(const std::string& folderName)
+std::vector<BackupEntry> SaveManager::listBackupsForGame(const std::string &folderName)
 {
     std::vector<BackupEntry> entries;
     if (folderName.empty())
@@ -820,22 +923,25 @@ std::vector<BackupEntry> SaveManager::listBackupsForGame(const std::string& fold
     }
 
     std::string dirPath = "fs:/vol/external01/wiiu/apps/wsup/backups/" + folderName;
-    DIR* dir = opendir(dirPath.c_str());
+    DIR *dir = opendir(dirPath.c_str());
     if (!dir)
     {
         return entries;
     }
 
-    struct dirent* ent = nullptr;
+    struct dirent *ent = nullptr;
     while ((ent = readdir(dir)) != nullptr)
     {
-        if (ent->d_name[0] == '.') continue;
+        if (ent->d_name[0] == '.')
+            continue;
         std::string name = ent->d_name;
-        if (name.size() > 4 && name.substr(name.size() - 4) == ".tmp") continue;
+        if (name.size() > 4 && name.substr(name.size() - 4) == ".tmp")
+            continue;
 
         std::string fullPath = dirPath + "/" + name;
         struct stat st{};
-        if (stat(fullPath.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (stat(fullPath.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+            continue;
 
         BackupEntry entry;
         entry.filename = name;
@@ -845,9 +951,8 @@ std::vector<BackupEntry> SaveManager::listBackupsForGame(const std::string& fold
     }
     closedir(dir);
 
-    std::sort(entries.begin(), entries.end(), [](const BackupEntry& a, const BackupEntry& b) {
-        return a.filename > b.filename;
-    });
+    std::sort(entries.begin(), entries.end(), [](const BackupEntry &a, const BackupEntry &b)
+              { return a.filename > b.filename; });
 
     return entries;
 }

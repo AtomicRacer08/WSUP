@@ -10,6 +10,7 @@
 #include "ui/TextRenderer.hpp"
 #include "ui/screens/SaveSelectScreen.hpp"
 #include <mocha/mocha.h>
+#include "ui/screens/StorageScreen.hpp"
 
 namespace
 {
@@ -43,8 +44,12 @@ void handleInput(AppState &state, Screen &activeScreen, std::vector<SDL_GameCont
         else if (event.type == SDL_CONTROLLERBUTTONDOWN &&
                  event.cbutton.button == SDL_CONTROLLER_BUTTON_START)
         {
-            state.nextScreen = ScreenId::Goodbye;
+            if (state.currentScreen == ScreenId::Storage)
+                activeScreen.handleEvent(event, state);
+            else
+                state.nextScreen = ScreenId::Goodbye;
         }
+
         else if (event.type == SDL_JOYBUTTONDOWN &&
                  (event.jbutton.button == 9 || event.jbutton.button == 10))
         {
@@ -104,6 +109,7 @@ int main(int argc, char *argv[])
     WelcomeScreen welcomeScreen;
     SaveSelectScreen saveSelectScreen;
     GoodbyeScreen goodbyeScreen;
+    StorageScreen storageScreen;
 
     auto getScreen = [&](ScreenId id) -> Screen *
     {
@@ -114,6 +120,7 @@ int main(int argc, char *argv[])
         case ScreenId::SaveSelect:
             return &saveSelectScreen;
         case ScreenId::Storage:
+            return &storageScreen;
         case ScreenId::Goodbye:
         default:
             return &goodbyeScreen;

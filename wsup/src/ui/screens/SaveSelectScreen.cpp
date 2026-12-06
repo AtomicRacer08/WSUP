@@ -31,8 +31,13 @@ namespace
 
         pksm::GameVersion ver = loaded.sav->version();
         outSlot.filePath = path;
-        outSlot.gameName = SaveManager::versionToName(ver);
-        outSlot.folderName = SaveManager::versionToFolderName(ver);
+        outSlot.gameName = SaveManager::refineGameName(path, ver);
+        outSlot.folderName = outSlot.gameName;
+        for (char &c : outSlot.folderName)
+        {
+            if (c == ' ')
+                c = '_';
+        }
         outSlot.trainerName = loaded.sav->otName().empty() ? "Trainer" : loaded.sav->otName();
         outSlot.tid = loaded.sav->displayTID();
         outSlot.isValid = true;
@@ -83,8 +88,10 @@ namespace
         closedir(dir);
     }
 
-        std::string ellipsize(const std::string& s, size_t maxChars) {
-        if (s.size() <= maxChars) return s;
+    std::string ellipsize(const std::string &s, size_t maxChars)
+    {
+        if (s.size() <= maxChars)
+            return s;
         return s.substr(0, maxChars - 3) + "...";
     }
 }
@@ -146,7 +153,7 @@ void SaveSelectScreen::scanConsoleSaves()
     cursorRow = 0;
     cursorCol = 0;
 
-     struct RootPool
+    struct RootPool
     {
         const char *saveRoot;
         const char *label;
@@ -760,7 +767,7 @@ void SaveSelectScreen::renderRestoreModal(SDL_Renderer *renderer, const TextRend
                 SDL_SetRenderDrawColor(renderer, 255, 210, 90, 255);
                 SDL_RenderDrawRect(renderer, &rowRect);
             }
-            
+
             const BackupEntry &entry = restoreEntries[entryIdx];
             text.drawText(renderer, ellipsize(entry.filename, 36), rowRect.x + 16, rowRect.y + 10,
                           selected ? SDL_Color{255, 210, 90, 255} : SDL_Color{240, 244, 252, 255}, 22);

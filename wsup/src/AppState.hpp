@@ -21,4 +21,6 @@ struct AppState {
     std::string selectedSavePath;
     std::string toastMessage;
     int toastFrames = 0;
+    bool autoBackupOnEdit = true;
+
 };
