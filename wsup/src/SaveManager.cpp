@@ -754,7 +754,28 @@ bool SaveManager::writeSaveBuffer(const std::string& targetPath, const std::vect
     }
 
     std::remove(targetPath.c_str());
-    return std::rename(tmpPath.c_str(), targetPath.c_str()) == 0;
+    if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0)
+    {
+        return false;
+    }
+
+    // Clear m2engage suspend/restore-point files (data_000..data_007) so Wii U VC cold-boots into the updated SRAM
+    if (finalBytes.size() == M2ENGAGE_FILE_SIZE)
+    {
+        size_t slashPos = targetPath.find_last_of('/');
+        if (slashPos != std::string::npos)
+        {
+            std::string saveDir = targetPath.substr(0, slashPos + 1);
+            for (int slot = 0; slot <= 7; ++slot)
+            {
+                std::string stateFile = saveDir + "data_00" + std::to_string(slot) + "_0000.bin";
+                std::remove(stateFile.c_str());
+            }
+        }
+    }
+
+    return true;
+
 }
 
 bool SaveManager::restoreBackup(const SaveSlotInfo& targetSlot, const std::string& backupFilePath)

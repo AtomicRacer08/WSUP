@@ -146,15 +146,26 @@ void SaveSelectScreen::scanConsoleSaves()
     cursorRow = 0;
     cursorCol = 0;
 
-    struct RootPool
+     struct RootPool
     {
         const char *saveRoot;
         const char *label;
     };
-    const RootPool pools[] = {
-        {"fs:/vol/storage_mlc01/usr/save", "NAND"},
-        {"fs:/vol/storage_usb01/usr/save", "USB"}};
+    std::vector<RootPool> pools;
 
+    DIR *testMlc = opendir("storage_mlc01:/usr/save");
+    if (testMlc)
+    {
+        closedir(testMlc);
+        pools.push_back({"storage_mlc01:/usr/save", "NAND"});
+        pools.push_back({"storage_usb01:/usr/save", "USB"});
+        pools.push_back({"storage_usb02:/usr/save", "USB"});
+    }
+    else
+    {
+        pools.push_back({"fs:/vol/storage_mlc01/usr/save", "NAND"});
+        pools.push_back({"fs:/vol/storage_usb01/usr/save", "USB"});
+    }
     for (const auto &pool : pools)
     {
         DIR *highDir = opendir(pool.saveRoot);
