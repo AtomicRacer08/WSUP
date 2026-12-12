@@ -4,7 +4,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <cctype>
-
+#include <algorithm>
 
 namespace
 {
@@ -409,6 +409,41 @@ namespace
         }
         return true;
     }
+
+    static void pruneOldAutoBackups(const std::string &targetDir, int maxAutoBackups)
+    {
+        if (maxAutoBackups <= 0)
+        {
+            return; // 0 = Unlimited
+        }
+
+        DIR *dir = opendir(targetDir.c_str());
+        if (!dir)
+        {
+            return;
+        }
+
+        std::vector<std::string> autoFiles;
+        struct dirent *ent = nullptr;
+        while ((ent = readdir(dir)) != nullptr)
+        {
+            std::string name = ent->d_name;
+            const std::string suffix = "_auto.bak";
+            if (name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+                {
+                    autoFiles.push_back(name);
+                }
+        }
+        closedir(dir);
+
+        std::sort(autoFiles.begin(), autoFiles.end());
+
+        while (static_cast<int>(autoFiles.size()) > maxAutoBackups) 
+        {
+            remove((targetDir + "/" + autoFiles.front()).c_str());
+            autoFiles.erase(autoFiles.begin());
+        }
+    }
 }
 
 bool SaveManager::isCandidateSave(const std::string &path, const std::string &filename, size_t &outSize)
@@ -621,14 +656,18 @@ std::string SaveManager::refineGameName(const std::string &savePath, pksm::GameV
     std::string rootPrefix = savePath.substr(0, savePos);
     std::string rest = savePath.substr(savePos + 10);
     size_t slash1 = rest.find('/');
-    if (slash1 == std::string::npos) return baseName;
+    if (slash1 == std::string::npos)
+        return baseName;
     size_t slash2 = rest.find('/', slash1 + 1);
-    if (slash2 == std::string::npos) return baseName;
+    if (slash2 == std::string::npos)
+        return baseName;
 
     std::string titleDir = rootPrefix + "/usr/title/" + rest.substr(0, slash2);
 
-    auto containsInsensitive = [](const std::string &haystack, const std::string &needle) -> bool {
-        if (needle.empty() || haystack.size() < needle.size()) return false;
+    auto containsInsensitive = [](const std::string &haystack, const std::string &needle) -> bool
+    {
+        if (needle.empty() || haystack.size() < needle.size())
+            return false;
         for (size_t i = 0; i <= haystack.size() - needle.size(); ++i)
         {
             bool match = true;
@@ -641,7 +680,8 @@ std::string SaveManager::refineGameName(const std::string &savePath, pksm::GameV
                     break;
                 }
             }
-            if (match) return true;
+            if (match)
+                return true;
         }
         return false;
     };
@@ -669,12 +709,13 @@ std::string SaveManager::refineGameName(const std::string &savePath, pksm::GameV
     }
 
     // Tier 2: Scan content/rom.bin or content/alldata.bin header for internal GBC/GB ROM code
-    const char *romCandidates[2] = { "/content/rom.bin", "/content/alldata.bin" };
+    const char *romCandidates[2] = {"/content/rom.bin", "/content/alldata.bin"};
     for (const char *rel : romCandidates)
     {
         std::string romPath = titleDir + rel;
         FILE *rf = std::fopen(romPath.c_str(), "rb");
-        if (!rf) continue;
+        if (!rf)
+            continue;
 
         std::string hdr(131072, '\0');
         size_t n = std::fread(&hdr[0], 1, hdr.size(), rf);
@@ -723,7 +764,8 @@ bool SaveManager::hasAnyBackup(const std::string &folderName)
     return found;
 }
 
-bool SaveManager::createBackup(const SaveSlotInfo &slot, std::string &outBackupFilename)
+bool SaveManager::createBackup(const SaveSlotInfo &slot, std::string &outBackupFilename,
+                               bool isAuto, int maxAutoBackups)
 {
     if (!slot.isValid || slot.filePath.empty())
     {
@@ -755,7 +797,7 @@ bool SaveManager::createBackup(const SaveSlotInfo &slot, std::string &outBackupF
     }
 
     std::string safeTrainer = sanitizeFilenamePart(slot.trainerName);
-    outBackupFilename = std::string(timeBuf) + "_" + safeTrainer + ".bak";
+    outBackupFilename = std::string(timeBuf) + "_" + safeTrainer + (isAuto ? "_auto.bak" : ".bak");
     std::string dstPath = targetDir + "/" + outBackupFilename;
 
     std::string tmpPath = dstPath + ".tmp";
@@ -776,7 +818,16 @@ bool SaveManager::createBackup(const SaveSlotInfo &slot, std::string &outBackupF
     }
 
     remove(dstPath.c_str());
-    return rename(tmpPath.c_str(), dstPath.c_str()) == 0;
+    if (rename(tmpPath.c_str(), dstPath.c_str()) != 0)
+    {
+        return false;
+    }
+
+    if (isAuto)
+    {
+        pruneOldAutoBackups(targetDir, maxAutoBackups);
+    }
+    return true;
 }
 
 bool SaveManager::writeSaveBuffer(const std::string &targetPath, const std::vector<uint8_t> &cleanBuffer)

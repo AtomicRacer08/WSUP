@@ -78,7 +78,7 @@ void WelcomeScreen::render(SDL_Renderer* renderer, const TextRenderer& text, con
         text.drawCentered(renderer, "Always keep backups of your save files before editing.", 640, 240, white, 32);
         text.drawCentered(renderer, "WSUP creates automatic backups before every save.", 640, 285, silver, 32);
         text.drawCentered(renderer, "Use Expert or Force mode at your own risk.", 640, 330, silver, 32);
-        text.drawCentered(renderer, "Press [+] at any time to exit safely.", 640, 410, cyan, 32);
+        text.drawCentered(renderer, "Press [+] at any time for Settings & Exit.", 640, 410, cyan, 32);
     } else {
         text.drawCentered(renderer, "CREDITS & OPEN SOURCE", 640, 185, gold, 32);
         text.drawCentered(renderer, "PKSM-Core - FlagBrew (Save & Pokemon Engine)", 640, 245, white, 32);

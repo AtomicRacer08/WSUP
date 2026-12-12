@@ -1,6 +1,8 @@
 #include <SDL2/SDL.h>
 #include <cstdio>
 #include <vector>
+#include <curl/curl.h>
+#include "SpriteDownloader.hpp"
 
 #include "AppState.hpp"
 #include "ui/DualDisplay.hpp"
@@ -11,6 +13,8 @@
 #include "ui/screens/SaveSelectScreen.hpp"
 #include <mocha/mocha.h>
 #include "ui/screens/StorageScreen.hpp"
+#include "ui/components/SettingsDrawer.hpp"
+#include "SettingsManager.hpp"
 
 namespace
 {
@@ -23,7 +27,7 @@ namespace
 
 }
 
-void handleInput(AppState &state, Screen &activeScreen, std::vector<SDL_GameController *> &pads)
+void handleInput(AppState &state, Screen &activeScreen, SettingsDrawer &settingsDrawer, std::vector<SDL_GameController *> &pads)
 {
     SDL_Event event;
     while (SDL_PollEvent(&event))
@@ -41,20 +45,20 @@ void handleInput(AppState &state, Screen &activeScreen, std::vector<SDL_GameCont
                     pads.push_back(c);
             }
         }
-        else if (event.type == SDL_CONTROLLERBUTTONDOWN &&
-                 event.cbutton.button == SDL_CONTROLLER_BUTTON_START)
+        else if (settingsDrawer.isBlockingInput())
         {
-            if (state.currentScreen == ScreenId::Storage)
-                activeScreen.handleEvent(event, state);
-            else
-                state.nextScreen = ScreenId::Goodbye;
+            settingsDrawer.handleEvent(event, state, state.hasUnsavedChanges);
+        }
+        else if (state.currentScreen != ScreenId::Welcome &&
+                 ((event.type == SDL_CONTROLLERBUTTONDOWN &&
+                   event.cbutton.button == SDL_CONTROLLER_BUTTON_START) ||
+                  (event.type == SDL_JOYBUTTONDOWN &&
+                   !SDL_IsGameController(event.jbutton.which) &&
+                   (event.jbutton.button == 9 || event.jbutton.button == 10))))
+        {
+            settingsDrawer.open(state);
         }
 
-        else if (event.type == SDL_JOYBUTTONDOWN &&
-                 (event.jbutton.button == 9 || event.jbutton.button == 10))
-        {
-            state.nextScreen = ScreenId::Goodbye;
-        }
         else
         {
             activeScreen.handleEvent(event, state);
@@ -98,6 +102,7 @@ int main(int argc, char *argv[])
     text.init("romfs:/ThaleahFat.ttf");
 
     AppState state;
+
     FILE *skipFile = std::fopen("fs:/vol/external01/wiiu/apps/wsup/.skip_welcome", "r");
     if (skipFile != nullptr)
     {
@@ -127,15 +132,42 @@ int main(int argc, char *argv[])
         }
     };
 
+    WsupSettings loadedSettings;
+    if (SettingsManager::load(loadedSettings))
+    {
+        SettingsManager::applyToAppState(loadedSettings, state);
+    }
+
+    SettingsDrawer settingsDrawer;
     Screen *activeScreen = getScreen(state.currentScreen);
+
+    bool wasDownloading = false;
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    SpriteDownloader spriteDownloader;
+    settingsDrawer.onStartSpriteDownload = [&spriteDownloader]()
+    {
+        spriteDownloader.startAsync();
+    };
 
     while (state.running)
     {
-        handleInput(state, *activeScreen, pads);
+        bool isDownloading = spriteDownloader.isRunning();
+        settingsDrawer.setDownloadStatus(isDownloading, spriteDownloader.getStatusLine());
+        if (wasDownloading && !isDownloading)
+        {
+            state.spriteCacheDirty = true;
+        }
+        wasDownloading = isDownloading;
+
+        settingsDrawer.update();
+
+        handleInput(state, *activeScreen, settingsDrawer, pads);
         activeScreen->update(state);
+        settingsDrawer.update();
 
         SDL_Renderer *ren = display.renderer();
         activeScreen->render(ren, text, state);
+        settingsDrawer.render(ren, text, state);
 
         if (state.toastFrames > 0 && !state.toastMessage.empty())
         {
@@ -164,6 +196,9 @@ int main(int argc, char *argv[])
             activeScreen = getScreen(state.currentScreen);
         }
     }
+
+    spriteDownloader.requestCancel();
+    curl_global_cleanup();
 
     for (SDL_GameController *c : pads)
     {

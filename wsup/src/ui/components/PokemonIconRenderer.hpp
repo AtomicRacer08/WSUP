@@ -20,6 +20,7 @@ public:
     // Renders a subtle empty slot center dot
     void renderEmptySlot(SDL_Renderer* renderer, const SDL_Rect& dstRect) const;
 
+    void clearMissingCache() { missingExternalSprites.clear(); }
 private:
     SDL_Texture* ballBaseTex = nullptr;
     SDL_Texture* ballTopTex = nullptr;

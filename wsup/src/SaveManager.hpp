@@ -46,7 +46,9 @@ public:
     static std::string refineGameName(const std::string &savePath, pksm::GameVersion version);
 
     static bool hasAnyBackup(const std::string &folderName);
-    static bool createBackup(const SaveSlotInfo &slot, std::string &outBackupFilename);
+    static bool createBackup(const SaveSlotInfo &slot, std::string &outBackupFilename,
+                             bool isAuto = false, int maxAutoBackups = 0);
+
     // Writes a clean raw save buffer (32 KB, 128 KB, 512 KB, 3DS, etc.) to targetPath,
     // automatically re-wrapping into m2engage / Jagoomba containers if targetPath uses one.
     static bool writeSaveBuffer(const std::string &targetPath, const std::vector<uint8_t> &cleanBuffer);

@@ -23,7 +23,7 @@ private:
     int cursorCol = 0; // Global column across 3x4 pages (page = cursorCol / 4, localCol = cursorCol % 4)
     bool hasScanned = false;
 
-    void scanConsoleSaves();
+    void scanConsoleSaves(AppState &state);
     int getTotalPages() const;
     int getSelectedIndex() const;
     void syncHighlightsAndBounds();

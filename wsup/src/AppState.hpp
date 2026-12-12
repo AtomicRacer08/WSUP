@@ -2,8 +2,11 @@
 #include <string>
 #include <vector>
 
+
 enum class ScreenId {Welcome, SaveSelect, Storage, Goodbye};
 enum class SafetyMode {Normal, Expert, Force};
+
+#include "SettingsManager.hpp"
 
 struct SaveEntry {
     std::string gameName;
@@ -21,6 +24,8 @@ struct AppState {
     std::string selectedSavePath;
     std::string toastMessage;
     int toastFrames = 0;
-    bool autoBackupOnEdit = true;
-
+    WsupSettings settings;
+    bool hasUnsavedChanges = false;
+    bool pendingExitRequest = false;
+    bool spriteCacheDirty = false;
 };

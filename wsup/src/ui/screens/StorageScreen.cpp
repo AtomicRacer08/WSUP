@@ -103,6 +103,17 @@ void StorageScreen::update(AppState &state)
         loadedSavePath = state.selectedSavePath;
         syncBoxTitle();
     }
+    state.hasUnsavedChanges = session.isDirty();
+    if (state.pendingExitRequest)
+    {
+        state.pendingExitRequest = false;
+        requestExit(state, true);
+    }
+    if (state.spriteCacheDirty)
+    {
+        state.spriteCacheDirty = false;
+        iconRenderer.clearMissingCache();
+    }
 }
 void StorageScreen::handleEvent(const SDL_Event &event, AppState &state)
 {
@@ -149,9 +160,6 @@ void StorageScreen::handleEvent(const SDL_Event &event, AppState &state)
     {
         switch (event.cbutton.button)
         {
-        case SDL_CONTROLLER_BUTTON_START:
-            requestExit(state, true);
-            break;
         case SDL_CONTROLLER_BUTTON_B:
             if (session.isHolding())
             {
@@ -294,17 +302,6 @@ void StorageScreen::handleEvent(const SDL_Event &event, AppState &state)
             }
 
             break;
-        case SDL_CONTROLLER_BUTTON_BACK: // '-' button cycles SafetyMode
-            if (state.safetyMode == SafetyMode::Normal)
-                state.safetyMode = SafetyMode::Expert;
-            else if (state.safetyMode == SafetyMode::Expert)
-                state.safetyMode = SafetyMode::Force;
-            else
-                state.safetyMode = SafetyMode::Normal;
-            showToast(state, state.safetyMode == SafetyMode::Force ? "Safety Mode: FORCE" : state.safetyMode == SafetyMode::Expert ? "Safety Mode: EXPERT"
-                                                                                                                                   : "Safety Mode: NORMAL",
-                      90);
-            break;
         default:
             break;
         }
@@ -404,19 +401,6 @@ void StorageScreen::handleEvent(const SDL_Event &event, AppState &state)
                 createModalCursor = 0;
                 isCreateModalOpen = true;
             }
-            return;
-        }
-        if (tx >= 710 && tx <= 710 + 168 && ty >= 32 && ty <= 32 + 36)
-        {
-            if (state.safetyMode == SafetyMode::Normal)
-                state.safetyMode = SafetyMode::Expert;
-            else if (state.safetyMode == SafetyMode::Expert)
-                state.safetyMode = SafetyMode::Force;
-            else
-                state.safetyMode = SafetyMode::Normal;
-            showToast(state, state.safetyMode == SafetyMode::Force ? "Safety Mode: FORCE" : state.safetyMode == SafetyMode::Expert ? "Safety Mode: EXPERT"
-                                                                                                                                   : "Safety Mode: NORMAL",
-                      90);
             return;
         }
     }

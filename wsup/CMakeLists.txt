@@ -53,9 +53,11 @@ target_include_directories(wsup PRIVATE
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2 SDL2_image SDL2_ttf)
+pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 
 target_link_libraries(wsup PRIVATE
     PkgConfig::SDL2
+    PkgConfig::CURL
     mocha
     wut
 )

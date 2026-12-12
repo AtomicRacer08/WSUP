@@ -144,14 +144,18 @@ void SaveSelectScreen::update(AppState &state)
 {
     Screen::update(state);
     if (!hasScanned)
-        scanConsoleSaves();
+        scanConsoleSaves(state);
 }
 
-void SaveSelectScreen::scanConsoleSaves()
+void SaveSelectScreen::scanConsoleSaves(AppState &state)
 {
     widgets.clear();
     cursorRow = 0;
     cursorCol = 0;
+
+    const char *scopeLabel = (state.settings.scanScope == ScanScope::UsbOnly)    ? "USB"
+                             : (state.settings.scanScope == ScanScope::NandOnly) ? "NAND"
+                                                                                 : "NAND & USB";
 
     struct RootPool
     {
@@ -175,7 +179,13 @@ void SaveSelectScreen::scanConsoleSaves()
     }
     for (const auto &pool : pools)
     {
+        if (state.settings.scanScope == ScanScope::UsbOnly && pool.label == "NAND")
+            continue;
+        if (state.settings.scanScope == ScanScope::NandOnly && pool.label == "USB")
+            continue;
+
         DIR *highDir = opendir(pool.saveRoot);
+
         if (!highDir)
             continue;
 
@@ -216,6 +226,8 @@ void SaveSelectScreen::scanConsoleSaves()
 
     syncHighlightsAndBounds();
     hasScanned = true;
+    state.toastMessage = std::string("Scanned ") + scopeLabel + " saves!";
+    state.toastFrames = 90;
 }
 
 void SaveSelectScreen::handleEvent(const SDL_Event &event, AppState &state)
@@ -349,9 +361,7 @@ void SaveSelectScreen::handleEvent(const SDL_Event &event, AppState &state)
     {
         if (pillRescan.isTapped(event))
         {
-            scanConsoleSaves();
-            state.toastMessage = "Rescanned NAND & USB saves!";
-            state.toastFrames = 90;
+            scanConsoleSaves(state);
             return;
         }
         if (total <= 0)
@@ -560,7 +570,7 @@ void SaveSelectScreen::executeRestoreSelection(AppState &state)
     if (SaveManager::restoreBackup(targetSlot, chosen.fullPath))
     {
         closeRestoreModal();
-        scanConsoleSaves();
+        scanConsoleSaves(state);
         state.toastMessage = "Restored: " + chosen.filename;
     }
     else
