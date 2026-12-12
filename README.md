@@ -76,8 +76,12 @@ sd:/wiiu/apps/wsup/
 ---
 
 ## Roadmap
-* **`v0.3-alpha`:** Local cross-generation **WSUP Bank** (`sd:/wiiu/apps/wsup/bank/`), **Moves & Stats Editor** (`Moves 1–4`, `Nature`, `Ability`, `IVs/EVs`), built-in **PokéAPI SD Sprite Downloader**, `Karrablast <-> Shelmet` partner trade evolutions, and automatic save-language species/move names.
-* **`v0.4-alpha` -> `v1.0`:** Dedicated **Settings Screen** (`settings.cfg`), Held Item & Bag/Currency editor, and optional Pokédex / Mystery Gift tools.
+## Roadmap
+* **Cross-Generation Local Bank:** Store, organize, and transfer Pokémon across Gen 1–7 saves locally on your SD card.
+* **Expanded Pokémon & Bag Editor:** Inspect and edit moves, natures, abilities, stats, held items, and trainer inventory.
+* **Built-In Sprite Downloader & Localization:** Download external sprite packs directly on Wii U and display species/move names in your save's native language.
+* **Persistent Settings Menu:** Customize default safety modes, backup behavior, and UI preferences.
+
 
 ---
 
