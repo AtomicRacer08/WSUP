@@ -354,16 +354,6 @@ void SaveSelectScreen::handleEvent(const SDL_Event &event, AppState &state)
             state.toastFrames = 90;
             return;
         }
-        if (pillMode.isTapped(event))
-        {
-            if (state.safetyMode == SafetyMode::Normal)
-                state.safetyMode = SafetyMode::Expert;
-            else if (state.safetyMode == SafetyMode::Expert)
-                state.safetyMode = SafetyMode::Force;
-            else
-                state.safetyMode = SafetyMode::Normal;
-            return;
-        }
         if (total <= 0)
         {
             return;
@@ -458,20 +448,6 @@ void SaveSelectScreen::render(SDL_Renderer *renderer, const TextRenderer &text, 
 
     text.drawText(renderer, "SELECT A POKEMON SAVE", 133, 42, cyan, 42);
 
-    std::string modeLabel = "MODE: NORMAL";
-    SDL_Color modeColor = {60, 220, 120, 255};
-    if (state.safetyMode == SafetyMode::Expert)
-    {
-        modeLabel = "MODE: EXPERT";
-        modeColor = {255, 195, 60, 255};
-    }
-    else if (state.safetyMode == SafetyMode::Force)
-    {
-        modeLabel = "MODE: FORCE";
-        modeColor = {255, 85, 85, 255};
-    }
-    text.drawText(renderer, modeLabel, 925, 50, modeColor, 28);
-
     if (widgets.empty())
     {
         SDL_Rect emptyBox = {240, 230, 800, 220};
@@ -523,13 +499,11 @@ void SaveSelectScreen::render(SDL_Renderer *renderer, const TextRenderer &text, 
     pillBackup.setBounds({326, 654, 195, 48});
     pillRestore.setBounds({539, 654, 210, 48});
     pillRescan.setBounds({767, 654, 195, 48});
-    pillMode.setBounds({980, 654, 167, 48});
 
     pillOpen.render(renderer, text);
     pillBackup.render(renderer, text);
     pillRestore.render(renderer, text);
     pillRescan.render(renderer, text);
-    pillMode.render(renderer, text);
 
     if (isRestoreModalOpen)
     {

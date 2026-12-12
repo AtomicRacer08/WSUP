@@ -10,3 +10,4 @@ Apps/
 *.tmp
 wsup.log
 .vscode/
+Memory.txt

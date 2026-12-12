@@ -32,7 +32,6 @@ private:
     PillButton pillBackup { "Y",  "BACKUP",  { 0, 165, 225, 255 } };
     PillButton pillRestore{ "X",  "RESTORE", { 195, 130, 42, 255 } };
     PillButton pillRescan { "-",  "RESCAN",  { 115, 128, 155, 255 } };
-    PillButton pillMode   { "LR", "MODE",    { 130, 95, 210, 255 } };
 
     bool isRestoreModalOpen = false;
     std::vector<BackupEntry> restoreEntries;

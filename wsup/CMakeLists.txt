@@ -68,6 +68,9 @@ wut_create_wuhb(wsup
     NAME "WSUP"
     SHORTNAME "WSUP"
     AUTHOR "AtomicRacer08"
+    ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.png"
+    TVSPLASH "${CMAKE_CURRENT_SOURCE_DIR}/assets/splash_tv.png"
+    DRCSPLASH "${CMAKE_CURRENT_SOURCE_DIR}/assets/splash_drc.png"
     ROMFS "${CMAKE_CURRENT_SOURCE_DIR}/romfs"
 )
 
