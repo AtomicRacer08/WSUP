@@ -2,7 +2,7 @@
 #include <cstdio>
 #include <vector>
 #include <curl/curl.h>
-#include "SpriteDownloader.hpp"
+#include <sysapp/launch.h>
 
 #include "AppState.hpp"
 #include "ui/DualDisplay.hpp"
@@ -15,6 +15,7 @@
 #include "ui/screens/StorageScreen.hpp"
 #include "ui/components/SettingsDrawer.hpp"
 #include "SettingsManager.hpp"
+#include "SpriteDownloader.hpp"
 
 namespace
 {
@@ -148,6 +149,7 @@ int main(int argc, char *argv[])
     {
         spriteDownloader.startAsync();
     };
+    bool launchRequested = false;
 
     while (state.running)
     {
@@ -162,6 +164,12 @@ int main(int argc, char *argv[])
         settingsDrawer.update();
 
         handleInput(state, *activeScreen, settingsDrawer, pads);
+                if (state.launchTitleId != 0 && !launchRequested)
+        {
+            launchRequested = true;
+            _SYSLaunchTitleWithStdArgsInNoSplash(state.launchTitleId, nullptr);
+        }
+
         activeScreen->update(state);
         settingsDrawer.update();
 

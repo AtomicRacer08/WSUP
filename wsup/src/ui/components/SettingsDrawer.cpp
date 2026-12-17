@@ -37,9 +37,15 @@ void SettingsDrawer::update()
 
 void SettingsDrawer::cycleScanScope(AppState &state, int delta)
 {
-    int cur = static_cast<int>(state.settings.scanScope);
-    state.settings.scanScope = static_cast<ScanScope>((cur + delta + 3) % 3);
-    settingsDirty = true;
+    (void)delta;
+    if (state.currentScreen != ScreenId::SaveSelect)
+    {
+        state.toastMessage = "Open Scan Settings on Save Select screen!";
+        state.toastFrames = 110;
+        return;
+    }
+    close(state);
+    state.openScanOptionsModal = true;
 }
 
 void SettingsDrawer::cycleMaxAutoBackups(AppState &state, int delta)
@@ -171,8 +177,6 @@ bool SettingsDrawer::handleEvent(const SDL_Event &event, AppState &state, bool h
                 stepSafetyMode(state, -1);
             else if (cursorRow == 1)
                 toggleAutoBackup(state);
-            else if (cursorRow == 2)
-                cycleScanScope(state, -1);
             else if (cursorRow == 3)
                 cycleMaxAutoBackups(state, -1);
             return true;
@@ -181,8 +185,6 @@ bool SettingsDrawer::handleEvent(const SDL_Event &event, AppState &state, bool h
                 stepSafetyMode(state, +1);
             else if (cursorRow == 1)
                 toggleAutoBackup(state);
-            else if (cursorRow == 2)
-                cycleScanScope(state, +1);
             else if (cursorRow == 3)
                 cycleMaxAutoBackups(state, +1);
             return true;
@@ -239,7 +241,7 @@ bool SettingsDrawer::handleEvent(const SDL_Event &event, AppState &state, bool h
                 else if (i == 1)
                     toggleAutoBackup(state);
                 else if (i == 2)
-                    cycleScanScope(state, (tx < 1060) ? -1 : +1);
+                    cycleScanScope(state, +1);
                 else if (i == 3)
                     cycleMaxAutoBackups(state, (tx < 1060) ? -1 : +1);
                 return true;
@@ -294,15 +296,12 @@ void SettingsDrawer::render(SDL_Renderer *renderer, const TextRenderer &text, co
                                                                      : "  NORMAL >";
     const char *bakVal = (state.safetyMode == SafetyMode::Normal) ? "ON (SAFE LOCKED)"
                                                                   : (state.settings.autoBackupOnSave ? "ON" : "OFF");
-    const char *scopeVal = (state.settings.scanScope == ScanScope::UsbOnly)    ? "< USB ONLY >"
-                           : (state.settings.scanScope == ScanScope::NandOnly) ? "< NAND ONLY >"
-                                                                               : "< NAND + USB >";
     std::string maxBakStr = (state.settings.maxAutoBackups == 0)
                                 ? "< UNLIMITED >"
                                 : ("< " + std::to_string(state.settings.maxAutoBackups) + " AUTO >");
 
-    const char *titles[4] = {"SAFETY MODE", "AUTO-BACKUP ON SAVE", "SCAN STORAGE", "MAX AUTO-BACKUPS"};
-    std::string vals[4] = {modeVal, bakVal, scopeVal, maxBakStr};
+    const char *titles[4] = {"SAFETY MODE", "AUTO-BACKUP ON SAVE", "SCAN SETTINGS", "MAX AUTO-BACKUPS"};
+    std::string vals[4] = {modeVal, bakVal, "CONFIGURE SOURCES & PATHS >", maxBakStr};
 
     for (int i = 0; i < 4; ++i)
     {

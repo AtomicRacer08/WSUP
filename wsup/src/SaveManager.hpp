@@ -9,7 +9,8 @@
 struct SaveSlotInfo
 {
     std::string filePath;     // e.g., "fs:/vol/storage_usb01/usr/save/00050000/101c3400/user/80000001/main"
-    std::string titleId;      // Wii U Title ID folder (e.g., "101c3400")
+    std::string highTitleId;  // Wii U High Title ID folder (e.g., "00050000" or "00050002")
+    std::string titleId;      // Wii U Low Title ID folder (e.g., "101c3400")
     std::string userId;       // Wii U User folder (e.g., "80000001")
     std::string storageLabel; // "NAND" or "USB"
     std::string gameName;     // Display name (e.g., "Pokemon Y")

@@ -88,15 +88,27 @@ void SaveWidget::render(SDL_Renderer* renderer, const TextRenderer& text) const 
     std::string trainerLine = "TRAINER: " + toUpperAscii(info_.trainerName);
     text.drawText(renderer, trainerLine, bounds_.x + 14, bounds_.y + 72, white, 20);
 
-    // 6. Bottom Metadata Row: compact [NAND]/[USB] pill + TID | TitleID
-    bool isUsb = (info_.storageLabel == "USB");
-    SDL_Rect badge{bounds_.x + 14, bounds_.y + 112, 48, 22};
-    SDL_SetRenderDrawColor(renderer, isUsb ? 35 : 110, isUsb ? 135 : 95, isUsb ? 155 : 185, 255);
-    SDL_RenderFillRect(renderer, &badge);
-    text.drawCentered(renderer, info_.storageLabel, badge.x + badge.w / 2, badge.y + 3, white, 14);
+    // 6. Bottom Metadata Row: compact [NAND]/[USB]/[RETROARCH]/[MAELLE] pill + TID | TitleID (or SD CARD)
+    SDL_Color badgeColor = {110, 95, 185, 255}; // NAND (indigo)
+    int badgeW = 48;
+    if (info_.storageLabel == "USB") {
+        badgeColor = {35, 135, 155, 255}; // USB (teal)
+    } else if (info_.storageLabel == "RETROARCH") {
+        badgeColor = {145, 75, 165, 255}; // RETROARCH (violet)
+        badgeW = 86;
+    } else if (info_.storageLabel == "MAELLE") {
+        badgeColor = {42, 145, 105, 255}; // MAELLE (emerald)
+        badgeW = 68;
+    }
 
-    std::string meta = "TID: " + std::to_string(info_.tid) + " | " + info_.titleId;
-    text.drawText(renderer, meta, bounds_.x + 70, bounds_.y + 115, silver, 14);
+    SDL_Rect badge{bounds_.x + 14, bounds_.y + 112, badgeW, 22};
+    SDL_SetRenderDrawColor(renderer, badgeColor.r, badgeColor.g, badgeColor.b, 255);
+    SDL_RenderFillRect(renderer, &badge);
+    text.drawCentered(renderer, info_.storageLabel, badge.x + badge.w / 2, badge.y + 3, white, 13);
+
+    std::string idLabel = info_.titleId.empty() ? "SD CARD" : info_.titleId;
+    std::string meta = "TID: " + std::to_string(info_.tid) + " | " + idLabel;
+    text.drawText(renderer, meta, bounds_.x + 14 + badgeW + 6, bounds_.y + 115, silver, 13);
 
     // 7. Border: Gray by default, 3px Wii U Cyan (#009AC7) when highlighted
     if (isHighlighted) {

@@ -4,6 +4,7 @@
 #include "../widgets/SaveWidget.hpp"
 #include "../../SaveManager.hpp"
 #include "../widgets/PillButton.hpp"
+#include "../components/ScanSettingsModal.hpp"
 
 class SaveSelectScreen : public Screen {
 public:
@@ -31,6 +32,7 @@ private:
     PillButton pillOpen   { "A",  "OPEN",    { 36, 165, 105, 255 } };
     PillButton pillBackup { "Y",  "BACKUP",  { 0, 165, 225, 255 } };
     PillButton pillRestore{ "X",  "RESTORE", { 195, 130, 42, 255 } };
+    PillButton pillLaunch { "ZR", "LAUNCH",  { 155, 85, 225, 255 } };
     PillButton pillRescan { "-",  "RESCAN",  { 115, 128, 155, 255 } };
 
     bool isRestoreModalOpen = false;
@@ -50,5 +52,5 @@ private:
     void handleRestoreModalEvent(const SDL_Event& event, AppState& state);
     void renderRestoreModal(SDL_Renderer* renderer, const TextRenderer& text);
 
-
+    ScanSettingsModal scanModal;
 };

@@ -1,6 +1,8 @@
 #include "SaveSelectScreen.hpp"
 #include <dirent.h>
 #include <sys/stat.h>
+#include <fstream>
+#include <unordered_set>
 
 namespace
 {
@@ -46,10 +48,11 @@ namespace
     }
 
     void scanDirRecursive(const std::string &dirPath, const std::string &storageLabel,
-                          const std::string &titleId, const std::string &userId,
-                          int depth, std::vector<SaveWidget> &outWidgets)
+                          const std::string &highTitleId, const std::string &titleId,
+                          const std::string &userId, int depth, int maxDepth,
+                          std::vector<SaveWidget> &outWidgets)
     {
-        if (depth > 5)
+        if (depth > maxDepth)
             return;
         DIR *dir = opendir(dirPath.c_str());
         if (!dir)
@@ -68,11 +71,12 @@ namespace
 
             if (S_ISDIR(st.st_mode))
             {
-                scanDirRecursive(fullPath, storageLabel, titleId, userId, depth + 1, outWidgets);
+                scanDirRecursive(fullPath, storageLabel, highTitleId, titleId, userId, depth + 1, maxDepth, outWidgets);
             }
             else if (S_ISREG(st.st_mode))
             {
                 SaveSlotInfo slot;
+                slot.highTitleId = highTitleId;
                 slot.titleId = titleId;
                 slot.userId = userId;
                 slot.storageLabel = storageLabel;
@@ -93,6 +97,89 @@ namespace
         if (s.size() <= maxChars)
             return s;
         return s.substr(0, maxChars - 3) + "...";
+    }
+
+    std::string normalizeSdPath(std::string raw)
+    {
+        while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t' || raw.front() == '"' || raw.front() == '\''))
+            raw.erase(raw.begin());
+        while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '"' || raw.back() == '\'' || raw.back() == '\r' || raw.back() == '\n'))
+            raw.pop_back();
+        if (raw.empty() || raw == "default")
+            return "";
+        if (raw.rfind("sd:/", 0) == 0)
+            raw = "fs:/vol/external01/" + raw.substr(4);
+        else if (raw.rfind(":/", 0) == 0)
+            raw = "fs:/vol/external01/" + raw.substr(2);
+        else if (raw.rfind("/vol/external01", 0) == 0)
+            raw = "fs:" + raw;
+        while (raw.size() > 1 && raw.back() == '/')
+            raw.pop_back();
+        return raw;
+    }
+
+    std::string readRetroArchSaveDir()
+    {
+        std::ifstream f("fs:/vol/external01/retroarch/retroarch.cfg");
+        if (!f.is_open())
+            return "";
+        std::string line;
+        while (std::getline(f, line))
+        {
+            if (line.rfind("savefile_directory", 0) == 0)
+            {
+                size_t eq = line.find('=');
+                if (eq != std::string::npos)
+                    return normalizeSdPath(line.substr(eq + 1));
+            }
+        }
+        return "";
+    }
+
+    bool readMaelleSavesFolderEnabled()
+    {
+        const char *iniPaths[] = {
+            "fs:/vol/external01/wiiu/apps/Maelle/maelle.ini",
+            "fs:/vol/external01/wiiu/apps/maelle/maelle.ini"};
+        for (const char *p : iniPaths)
+        {
+            std::ifstream f(p);
+            if (!f.is_open())
+                continue;
+            std::string line;
+            while (std::getline(f, line))
+            {
+                if (line.rfind("savesFolder", 0) == 0)
+                {
+                    size_t eq = line.find('=');
+                    if (eq != std::string::npos)
+                        return normalizeSdPath(line.substr(eq + 1)) == "1";
+                }
+            }
+        }
+        return false;
+    }
+
+    void triggerLaunchGame(const SaveSlotInfo &slot, AppState &state)
+    {
+        if (slot.titleId.empty())
+        {
+            std::string emu = slot.storageLabel.empty() ? "emulator" : slot.storageLabel;
+            state.toastMessage = "Launch " + emu + " from the Wii U Menu!";
+            state.toastFrames = 120;
+            return;
+        }
+        uint64_t highId = slot.highTitleId.empty()
+                              ? 0x00050000ULL
+                              : std::strtoull(slot.highTitleId.c_str(), nullptr, 16);
+        uint32_t lowId = static_cast<uint32_t>(std::strtoul(slot.titleId.c_str(), nullptr, 16));
+        if (lowId == 0)
+        {
+            state.toastMessage = "Cannot launch: invalid Title ID.";
+            state.toastFrames = 110;
+            return;
+        }
+        state.launchTitleId = (highId << 32) | static_cast<uint64_t>(lowId);
     }
 }
 
@@ -143,6 +230,12 @@ void SaveSelectScreen::syncHighlightsAndBounds()
 void SaveSelectScreen::update(AppState &state)
 {
     Screen::update(state);
+    if (state.openScanOptionsModal)
+    {
+        state.openScanOptionsModal = false;
+        scanModal.open();
+    }
+
     if (!hasScanned)
         scanConsoleSaves(state);
 }
@@ -153,9 +246,17 @@ void SaveSelectScreen::scanConsoleSaves(AppState &state)
     cursorRow = 0;
     cursorCol = 0;
 
-    const char *scopeLabel = (state.settings.scanScope == ScanScope::UsbOnly)    ? "USB"
-                             : (state.settings.scanScope == ScanScope::NandOnly) ? "NAND"
-                                                                                 : "NAND & USB";
+    std::string scopeLabel;
+    if (state.settings.scanNand)
+        scopeLabel += "NAND+";
+    if (state.settings.scanUsb)
+        scopeLabel += "USB+";
+    if (state.settings.scanSd)
+        scopeLabel += "SD+";
+    if (!scopeLabel.empty() && scopeLabel.back() == '+')
+        scopeLabel.pop_back();
+    if (scopeLabel.empty())
+        scopeLabel = "NO";
 
     struct RootPool
     {
@@ -179,13 +280,12 @@ void SaveSelectScreen::scanConsoleSaves(AppState &state)
     }
     for (const auto &pool : pools)
     {
-        if (state.settings.scanScope == ScanScope::UsbOnly && pool.label == "NAND")
+        if (!state.settings.scanNand && std::string(pool.label) == "NAND")
             continue;
-        if (state.settings.scanScope == ScanScope::NandOnly && pool.label == "USB")
+        if (!state.settings.scanUsb && std::string(pool.label) == "USB")
             continue;
 
         DIR *highDir = opendir(pool.saveRoot);
-
         if (!highDir)
             continue;
 
@@ -215,13 +315,69 @@ void SaveSelectScreen::scanConsoleSaves(AppState &state)
                 {
                     if (userEnt->d_name[0] == '.')
                         continue;
-                    scanDirRecursive(userRoot + "/" + userEnt->d_name, pool.label, titleEnt->d_name, userEnt->d_name, 0, widgets);
+                    scanDirRecursive(userRoot + "/" + userEnt->d_name, pool.label, highEnt->d_name, titleEnt->d_name, userEnt->d_name, 0, 5, widgets);
                 }
                 closedir(userDir);
             }
             closedir(titleDir);
         }
         closedir(highDir);
+    }
+
+    // Scan SD Emulators (RetroArch & Maelle)
+    if (state.settings.scanSd)
+    {
+        std::unordered_set<std::string> seenSdPaths;
+        int maxSdDepth = std::clamp(state.settings.sdScanDepth, 2, 10);
+        auto scanSdRoot = [&](const std::string &root, const std::string &emuLabel)
+        {
+            if (root.empty())
+                return;
+            size_t beforeCount = widgets.size();
+            scanDirRecursive(root, emuLabel, "", "", "", 0, maxSdDepth, widgets);
+            // Deduplicate any overlapping SD paths
+            std::vector<SaveWidget> deduped;
+            deduped.reserve(widgets.size());
+            for (size_t i = 0; i < widgets.size(); ++i)
+            {
+                if (i < beforeCount)
+                {
+                    seenSdPaths.insert(widgets[i].getInfo().filePath);
+                    deduped.push_back(std::move(widgets[i]));
+                }
+                else if (seenSdPaths.insert(widgets[i].getInfo().filePath).second)
+                {
+                    deduped.push_back(std::move(widgets[i]));
+                }
+            }
+            widgets = std::move(deduped);
+        };
+
+        // 0. User-configured custom SD paths (RETROARCH / MAELLE / future emulators)
+        for (const auto &cp : state.settings.customSdPaths)
+        {
+            std::string norm = normalizeSdPath(cp.path);
+            if (!norm.empty())
+                scanSdRoot(norm, cp.label);
+        }
+
+        // 1. RetroArch (.srm / .sav): retroarch.cfg savefile_directory + standard defaults
+        std::string customRaDir = readRetroArchSaveDir();
+        scanSdRoot(customRaDir, "RETROARCH");
+        scanSdRoot("fs:/vol/external01/retroarch/saves", "RETROARCH");
+        scanSdRoot("fs:/vol/external01/retroarch/cores/savefiles", "RETROARCH");
+
+        // 2. Maelle (.sav): maelle.ini savesFolder flag + ROM/saves folders
+        bool maelleSavesSubfolder = readMaelleSavesFolderEnabled();
+        if (maelleSavesSubfolder)
+        {
+            scanSdRoot("fs:/vol/external01/wiiu/apps/Maelle/saves", "MAELLE");
+            scanSdRoot("fs:/vol/external01/wiiu/apps/maelle/saves", "MAELLE");
+        }
+        scanSdRoot("fs:/vol/external01/roms", "MAELLE");
+        scanSdRoot("fs:/vol/external01/nds", "MAELLE");
+        scanSdRoot("fs:/vol/external01/wiiu/apps/Maelle", "MAELLE");
+        scanSdRoot("fs:/vol/external01/wiiu/apps/maelle", "MAELLE");
     }
 
     syncHighlightsAndBounds();
@@ -232,6 +388,12 @@ void SaveSelectScreen::scanConsoleSaves(AppState &state)
 
 void SaveSelectScreen::handleEvent(const SDL_Event &event, AppState &state)
 {
+    if (scanModal.handleEvent(event, state, [&]()
+                              { scanConsoleSaves(state); }))
+    {
+        return;
+    }
+
     int total = static_cast<int>(widgets.size());
     int totalPages = getTotalPages();
     int maxGlobalCol = totalPages * GRID_COLS;
@@ -244,6 +406,10 @@ void SaveSelectScreen::handleEvent(const SDL_Event &event, AppState &state)
     {
         switch (event.cbutton.button)
         {
+        case SDL_CONTROLLER_BUTTON_BACK: // [-] SELECT -> Rescan saves (works even if total == 0)
+            scanConsoleSaves(state);
+            return;
+
         case SDL_CONTROLLER_BUTTON_DPAD_UP:
             if (total > 0)
             {
@@ -406,6 +572,14 @@ void SaveSelectScreen::handleEvent(const SDL_Event &event, AppState &state)
             }
             return;
         }
+        if (pillLaunch.isTapped(event))
+        {
+            if (idx >= 0 && idx < total)
+            {
+                triggerLaunchGame(widgets[idx].getInfo(), state);
+            }
+            return;
+        }
 
         int tx = static_cast<int>(event.tfinger.x * 1280.0f);
         int ty = static_cast<int>(event.tfinger.y * 720.0f);
@@ -444,6 +618,18 @@ void SaveSelectScreen::handleEvent(const SDL_Event &event, AppState &state)
             }
         }
     }
+    else if (event.type == SDL_CONTROLLERAXISMOTION)
+    {
+        if (event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT && event.caxis.value > 16000)
+        {
+            int idx = getSelectedIndex();
+            if (idx >= 0 && idx < total)
+            {
+                triggerLaunchGame(widgets[idx].getInfo(), state);
+            }
+            return;
+        }
+    }
 }
 
 void SaveSelectScreen::render(SDL_Renderer *renderer, const TextRenderer &text, const AppState &state)
@@ -466,7 +652,7 @@ void SaveSelectScreen::render(SDL_Renderer *renderer, const TextRenderer &text, 
         SDL_SetRenderDrawColor(renderer, 0, 195, 255, 255);
         SDL_RenderDrawRect(renderer, &emptyBox);
 
-        text.drawCentered(renderer, "NO POKEMON SAVES FOUND ON NAND OR USB", 640, 285, gold, 30);
+        text.drawCentered(renderer, "NO POKEMON SAVES FOUND", 640, 285, gold, 30);
         text.drawCentered(renderer, "Launch a Pokemon game once or press [-] to rescan.", 640, 345, silver, 26);
     }
     else
@@ -506,19 +692,32 @@ void SaveSelectScreen::render(SDL_Renderer *renderer, const TextRenderer &text, 
     }
 
     pillOpen.setBounds({133, 654, 175, 48});
-    pillBackup.setBounds({326, 654, 195, 48});
-    pillRestore.setBounds({539, 654, 210, 48});
-    pillRescan.setBounds({767, 654, 195, 48});
+    pillBackup.setBounds({322, 654, 195, 48});
+    pillRestore.setBounds({531, 654, 210, 48});
+    pillLaunch.setBounds({755, 654, 195, 48});
+    pillRescan.setBounds({964, 654, 183, 48});
 
     pillOpen.render(renderer, text);
     pillBackup.render(renderer, text);
     pillRestore.render(renderer, text);
+    int selIdx = getSelectedIndex();
+    bool canLaunchSelected = (selIdx >= 0 && selIdx < static_cast<int>(widgets.size()) &&
+                              !widgets[selIdx].getInfo().titleId.empty());
+    pillLaunch.setContent("ZR", "LAUNCH",
+                          canLaunchSelected ? SDL_Color{155, 85, 225, 255} : SDL_Color{85, 92, 110, 255});
+    pillLaunch.render(renderer, text);
+
     pillRescan.render(renderer, text);
 
     if (isRestoreModalOpen)
     {
         renderRestoreModal(renderer, text);
     }
+    if (isRestoreModalOpen)
+    {
+        renderRestoreModal(renderer, text);
+    }
+    scanModal.render(renderer, text, state);
 }
 
 namespace

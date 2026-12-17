@@ -6,6 +6,7 @@
 enum class ScreenId {Welcome, SaveSelect, Storage, Goodbye};
 enum class SafetyMode {Normal, Expert, Force};
 
+
 #include "SettingsManager.hpp"
 
 struct SaveEntry {
@@ -28,4 +29,6 @@ struct AppState {
     bool hasUnsavedChanges = false;
     bool pendingExitRequest = false;
     bool spriteCacheDirty = false;
+    uint64_t launchTitleId = 0;
+    bool openScanOptionsModal = false;
 };

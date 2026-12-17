@@ -17,6 +17,7 @@ ActionResult StorageSession::load(const std::string &savePath, AppState &state)
         return {false, "Failed to load save into RAM!"};
     }
 
+    heldIsSandbox = false;
     loadedSavePath = savePath;
     gameTitle = SaveManager::refineGameName(savePath, activeSave.sav->version());
     trainerLabel = activeSave.sav->otName().empty() ? "TRAINER" : activeSave.sav->otName();
@@ -196,6 +197,7 @@ ActionResult StorageSession::pickUp(const SlotRef &from)
         wasDirtyBeforePickup = dirty;
         heldWasSwapped = false;
         dirty = true;
+        heldIsSandbox = false;
         refreshCache();
         return {true, ""};
     }
@@ -249,15 +251,24 @@ ActionResult StorageSession::placeOrSwap(const SlotRef &to, bool confirmedBuffer
         activeSave.sav->pkm(*heldPokemon, targetSlot);
         activeSave.sav->fixParty();
 
+        if (heldIsSandbox)
+        {
+            activeSave.sav->dex(*heldPokemon);
+            refreshDexCount();
+            heldIsSandbox = false;
+        }
+
         heldPokemon = std::move(displaced);
         if (heldPokemon)
             heldWasSwapped = true;
         heldWasEdited = false;
         dirty = true;
+
         refreshCache();
         return {true, ""};
     }
 
+    // SaveBox path
     if (to.slot < 0 || to.slot >= maxSlotsPerBox)
     {
         return {false, "Slot unavailable in this game (max " + std::to_string(maxSlotsPerBox) + "/box)!"};
@@ -273,6 +284,13 @@ ActionResult StorageSession::placeOrSwap(const SlotRef &to, bool confirmedBuffer
     activeSave.sav->pkm(*heldPokemon, currentBox, to.slot, false);
     activeSave.sav->finishEditing();
 
+    if (heldIsSandbox)
+    {
+        activeSave.sav->dex(*heldPokemon);
+        refreshDexCount();
+        heldIsSandbox = false;
+    }
+
     heldPokemon = std::move(displaced);
     if (heldPokemon)
         heldWasSwapped = true;
@@ -284,6 +302,11 @@ ActionResult StorageSession::placeOrSwap(const SlotRef &to, bool confirmedBuffer
 
 ActionResult StorageSession::returnHeldToOrigin()
 {
+    if (heldIsSandbox)
+    {
+        return {false, "Place created Pokemon into a slot first!"};
+    }
+
     if (!activeSave.sav || !heldPokemon)
         return {false, ""};
 
@@ -323,6 +346,11 @@ ActionResult StorageSession::returnHeldToOrigin()
 
 bool StorageSession::canCloneHeld() const
 {
+    if (heldIsSandbox)
+    {
+        return false;
+    }
+
     if (!activeSave.sav || !heldPokemon || heldWasSwapped)
         return false;
     if (heldOrigin.zone == SlotZone::Party)
@@ -369,7 +397,10 @@ ActionResult StorageSession::releaseHeld()
     heldPokemon.reset();
     heldWasEdited = false;
     heldWasSwapped = false;
-    dirty = true;
+    if (!heldIsSandbox){
+        dirty = true;
+    }
+    heldIsSandbox = false;
     return {true, "Released " + name + " from Sandbox."};
 }
 
@@ -610,18 +641,15 @@ ActionResult StorageSession::createInSandbox(uint16_t speciesId, uint8_t level, 
         pkm->shiny(true);
 
     fillDefaultLevelUpMoves(*pkm);
-    heldPokemon->healPP();
+    pkm->healPP();
 
     pkm->refreshChecksum();
 
-    activeSave.sav->dex(*pkm);
-    refreshDexCount();
-
+    heldIsSandbox = true;
     heldPokemon = std::move(pkm);
     heldOrigin = SlotRef{SlotZone::SaveBox, currentBox, 0};
     heldWasEdited = true;
     heldWasSwapped = false;
-    dirty = true;
 
     return {true, "Created " + i18n::species(pksm::Language::ENG, spec) + " with moves in Sandbox!"};
 }

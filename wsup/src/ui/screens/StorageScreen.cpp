@@ -501,6 +501,16 @@ void StorageScreen::render(SDL_Renderer *renderer, const TextRenderer &text, con
         pillActions.setContent("X", "CREATE", {235, 165, 55, 255});
         pillActions.render(renderer, text);
     }
+
+    if (session.isHoldingSandbox())
+    {
+        pillBack.setContent("B", "BACK", {85, 92, 110, 255});
+    }
+    else
+    {
+        pillBack.setContent("B", "BACK", {225, 75, 85, 255});
+    }
+
     pillSave.render(renderer, text);
     pillBack.render(renderer, text);
     pillPrevBox.render(renderer, text);
@@ -577,12 +587,6 @@ void StorageScreen::handleActionMenuEvent(const SDL_Event &event, AppState &stat
         else if (opt == 5)
         {
             isActionMenuOpen = false;
-            auto res = session.returnHeldToOrigin();
-            showToast(state, res.message, 90);
-        }
-        else if (opt == 6)
-        {
-            isActionMenuOpen = false;
             isReleaseConfirmOpen = true;
         }
     };
@@ -614,7 +618,7 @@ void StorageScreen::handleActionMenuEvent(const SDL_Event &event, AppState &stat
         int ty = static_cast<int>(event.tfinger.y * 720.0f);
         for (int i = 0; i < NUM_OPTS; ++i)
         {
-            SDL_Rect r = {390, 186 + i * 52, 500, 44};
+            SDL_Rect r = {390, 206 + i * 50, 500, 42};
             if (tx >= r.x && tx <= r.x + r.w && ty >= r.y && ty <= r.y + r.h)
             {
                 actionMenuCursor = i;
@@ -622,7 +626,7 @@ void StorageScreen::handleActionMenuEvent(const SDL_Event &event, AppState &stat
                 return;
             }
         }
-        SDL_Rect closeBtn = {520, 560, 240, 42};
+        SDL_Rect closeBtn = {520, 522, 240, 42};
         if (tx >= closeBtn.x && tx <= closeBtn.x + closeBtn.w && ty >= closeBtn.y && ty <= closeBtn.y + closeBtn.h)
         {
             isActionMenuOpen = false;
@@ -641,15 +645,15 @@ void StorageScreen::renderActionMenu(SDL_Renderer *renderer, const TextRenderer 
     SDL_Rect dim = {0, 0, 1280, 720};
     SDL_RenderFillRect(renderer, &dim);
 
-    SDL_Rect modal = {340, 110, 600, 498};
+    SDL_Rect modal = {340, 124, 600, 460};
     SDL_SetRenderDrawColor(renderer, 22, 30, 48, 255);
     SDL_RenderFillRect(renderer, &modal);
     SDL_SetRenderDrawColor(renderer, 165, 105, 240, 255);
     SDL_RenderDrawRect(renderer, &modal);
 
     std::string heldName = i18n::species(pksm::Language::ENG, held->species());
-    text.drawCentered(renderer, "HELD SANDBOX: " + heldName, 640, 134, {242, 247, 255, 255}, 26);
-    text.drawCentered(renderer, "Choose an action for your buffered Pokemon", 640, 170, {165, 185, 220, 255}, 17);
+    text.drawCentered(renderer, "HELD SANDBOX: " + heldName, 640, 146, {242, 247, 255, 255}, 26);
+    text.drawCentered(renderer, "Choose an action for your buffered Pokemon", 640, 182, {165, 185, 220, 255}, 17);
 
     pksm::Species targetSpec = pksm::Species::None;
     bool consumesItem = false;
@@ -657,37 +661,38 @@ void StorageScreen::renderActionMenu(SDL_Renderer *renderer, const TextRenderer 
     bool isExpert = (state.safetyMode != SafetyMode::Normal);
     bool canClone = isExpert && session.canCloneHeld();
 
-    const std::string labels[7] = {
+    const std::string labels[6] = {
         canEvo ? ("TRADE EVOLVE -> " + i18n::species(pksm::Language::ENG, targetSpec)) : "TRADE EVOLVE (INELIGIBLE)",
         "RENAME POKEMON (" + held->nickname() + ")",
         "HEAL HP & RESTORE PP",
         isExpert ? (held->shiny() ? "SHINY: ON (REMOVE SHINY)" : "SHINY: OFF (MAKE SHINY)") : "TOGGLE SHINY (EXPERT/FORCE)",
         canClone ? "CLONE TO ORIGINAL SLOT" : "CLONE TO ORIGIN (UNAVAILABLE)",
-        "RETURN TO ORIGINAL SLOT",
         "RELEASE POKEMON FROM SANDBOX"};
-    const bool enabled[7] = {canEvo, true, true, isExpert, canClone, true, true};
+    const bool enabled[6] = {canEvo, true, true, isExpert, canClone, true};
 
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 6; ++i)
     {
-        SDL_Rect r = {390, 186 + i * 52, 500, 44};
+        SDL_Rect r = {390, 206 + i * 50, 500, 42};
         bool sel = (actionMenuCursor == i);
         SDL_SetRenderDrawColor(renderer, sel ? 55 : 32, sel ? 80 : 44, sel ? 125 : 70, 255);
         SDL_RenderFillRect(renderer, &r);
-        SDL_Color border = (i == 6)     ? SDL_Color{225, 75, 85, 255}
+        SDL_Color border = (i == 5)     ? SDL_Color{225, 75, 85, 255}
                            : enabled[i] ? SDL_Color{85, 210, 140, 255}
                                         : SDL_Color{75, 85, 105, 255};
         SDL_SetRenderDrawColor(renderer, border.r, border.g, border.b, 255);
         SDL_RenderDrawRect(renderer, &r);
-        SDL_Color txtCol = (i == 6)     ? SDL_Color{255, 155, 165, 255}
+        SDL_Color txtCol = (i == 5)     ? SDL_Color{255, 155, 165, 255}
                            : enabled[i] ? SDL_Color{225, 245, 235, 255}
                                         : SDL_Color{125, 135, 160, 255};
-        text.drawCentered(renderer, labels[i], 640, r.y + 11, txtCol, 19);
+        text.drawCentered(renderer, labels[i], 640, r.y + 10, txtCol, 19);
     }
-    SDL_Rect closeBtn = {520, 560, 240, 42};
+
+    SDL_Rect closeBtn = {520, 522, 240, 42};
     SDL_SetRenderDrawColor(renderer, 46, 58, 84, 255);
     SDL_RenderFillRect(renderer, &closeBtn);
     text.drawCentered(renderer, "[B] CLOSE", 640, closeBtn.y + 10, {210, 220, 240, 255}, 18);
 }
+
 void StorageScreen::handleReleaseConfirmEvent(const SDL_Event &event, AppState &state)
 {
     if (event.type == SDL_CONTROLLERBUTTONDOWN)

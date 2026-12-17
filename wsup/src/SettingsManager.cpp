@@ -1,10 +1,10 @@
 #include "SettingsManager.hpp"
 #include "AppState.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <sys/stat.h>
-
 
 std::string SettingsManager::getSettingsPath() {
     struct stat st{};
@@ -27,13 +27,18 @@ bool SettingsManager::load(WsupSettings& outSettings) {
         return false; // First run: keep defaults
     }
 
-    char line[128];
+    char line[512];
     while (std::fgets(line, sizeof(line), f)) {
+        size_t len = std::strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
+            line[--len] = '\0';
+        }
         char* eq = std::strchr(line, '=');
         if (!eq) continue;
         *eq = '\0';
         const char* key = line;
-        int val = std::atoi(eq + 1);
+        const char* rawVal = eq + 1;
+        int val = std::atoi(rawVal);
 
         if (std::strcmp(key, "safety_mode") == 0) {
             if (val == 1) outSettings.safetyMode = SafetyMode::Expert;
@@ -43,15 +48,38 @@ bool SettingsManager::load(WsupSettings& outSettings) {
             outSettings.forceConfirmed = (val != 0);
         } else if (std::strcmp(key, "auto_backup") == 0) {
             outSettings.autoBackupOnSave = (val != 0);
-        } else if (std::strcmp(key, "scan_scope") == 0) {
-            if (val == 1) outSettings.scanScope = ScanScope::UsbOnly;
-            else if (val == 2) outSettings.scanScope = ScanScope::NandOnly;
-            else outSettings.scanScope = ScanScope::Both;
         } else if (std::strcmp(key, "max_auto_backups") == 0) {
             if (val == 0 || val == 5 || val == 10) outSettings.maxAutoBackups = val;
+        } else if (std::strcmp(key, "scan_scope") == 0) {
+            // Legacy migration from v0.2
+            outSettings.scanNand = (val != 1);
+            outSettings.scanUsb  = (val != 2);
+            outSettings.scanSd   = true;
+        } else if (std::strcmp(key, "scan_nand") == 0) {
+            outSettings.scanNand = (val != 0);
+        } else if (std::strcmp(key, "scan_usb") == 0) {
+            outSettings.scanUsb = (val != 0);
+        } else if (std::strcmp(key, "scan_sd") == 0) {
+            outSettings.scanSd = (val != 0);
+        } else if (std::strcmp(key, "sd_scan_depth") == 0) {
+            outSettings.sdScanDepth = std::clamp(val, 2, 10);
+        } else {
+            for (auto& entry : outSettings.customSdPaths) {
+                if (entry.key == key) {
+                    entry.path = rawVal;
+                    break;
+                }
+            }
         }
     }
     std::fclose(f);
+
+    // Ensure at least one source remains enabled
+    if (!outSettings.scanNand && !outSettings.scanUsb && !outSettings.scanSd) {
+        outSettings.scanNand = true;
+        outSettings.scanUsb = true;
+        outSettings.scanSd = true;
+    }
 
     // Enforce safety invariant: Normal mode always keeps autoBackupOnSave ON
     if (outSettings.safetyMode == SafetyMode::Normal) {
@@ -76,8 +104,14 @@ bool SettingsManager::save(const WsupSettings& settings) {
     std::fprintf(f, "safety_mode=%d\n", modeInt);
     std::fprintf(f, "force_confirmed=%d\n", settings.forceConfirmed ? 1 : 0);
     std::fprintf(f, "auto_backup=%d\n", autoBak ? 1 : 0);
-    std::fprintf(f, "scan_scope=%d\n", static_cast<int>(settings.scanScope));
     std::fprintf(f, "max_auto_backups=%d\n", settings.maxAutoBackups);
+    std::fprintf(f, "scan_nand=%d\n", settings.scanNand ? 1 : 0);
+    std::fprintf(f, "scan_usb=%d\n", settings.scanUsb ? 1 : 0);
+    std::fprintf(f, "scan_sd=%d\n", settings.scanSd ? 1 : 0);
+    std::fprintf(f, "sd_scan_depth=%d\n", std::clamp(settings.sdScanDepth, 2, 10));
+    for (const auto& entry : settings.customSdPaths) {
+        std::fprintf(f, "%s=%s\n", entry.key.c_str(), entry.path.c_str());
+    }
 
     std::fflush(f);
     std::fclose(f);
@@ -88,8 +122,7 @@ bool SettingsManager::save(const WsupSettings& settings) {
 void SettingsManager::applyToAppState(const WsupSettings& settings, AppState& state) {
     state.settings = settings;
     state.safetyMode = settings.safetyMode;
-    if (state.safetyMode == SafetyMode::Normal)
-    {
+    if (state.safetyMode == SafetyMode::Normal) {
         state.settings.autoBackupOnSave = true;
     }
 }
